@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { patchEscapeError } from "./versions.mjs";
 
 export const VENDOR_DIR = "vendor";
 export const MANIFEST_NAME = "manifest.json";
@@ -102,10 +103,11 @@ export function checkVendor(root) {
 
   if (typeof manifest.engineVersion !== "string" || manifest.engineVersion === "") {
     errors.push("vendor/manifest.json carries no engineVersion");
-  } else if (manifest.engineVersion !== pluginVersion) {
-    errors.push(
-      `vendor/manifest.json records engine ${manifest.engineVersion}, package.json is ${pluginVersion}; run: pnpm vendor --from <epher checkout>`,
-    );
+  } else {
+    const versionProblem = patchEscapeError(pluginVersion, manifest.engineVersion);
+    if (versionProblem) {
+      errors.push(`${versionProblem}; run: pnpm vendor --from <epher checkout>`);
+    }
   }
 
   if (manifest.files === null || typeof manifest.files !== "object" || Array.isArray(manifest.files)) {

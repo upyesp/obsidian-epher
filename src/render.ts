@@ -29,6 +29,10 @@ export interface GraphEntry {
 /** One fence's analysis entry, as the engine's payload carries it. */
 export interface FenceEntry {
   content: string;
+  /** The 0-based markdown line of the fence's first content line. The
+   *  payload's only absolute coordinate; it exists for identity, so two
+   *  identical fences can each be matched to their own entry. */
+  startLine: number;
   values: ValueEntry[];
   diagnostics: DiagnosticEntry[];
   graphs: GraphEntry[];
@@ -49,40 +53,58 @@ export interface RenderOptions {
   entry: FenceEntry | null;
   doc: Document;
   highlight: (code: string) => string;
-  /** A cap or trap line above the grid, or `null` for none. */
+  /** A cap or trap line above the table, or `null` for none. */
   message?: BlockMessage | null;
+  /** The prefix for the ids that tie each value cell to its source cell.
+   *  A host passes one per fence so two identical fences still get
+   *  distinct ids; without it the source's hash is the prefix, which
+   *  keeps the renderer pure and deterministic. */
+  idPrefix?: string;
 }
 
-/** A fence's source and values as the two-column grid of a note. */
-export function renderBlock({ source, entry, doc, highlight, message = null }: RenderOptions): HTMLElement {
+/** A fence's source and values as the two-column grid of a note. The grid
+ *  is a real `<table>`: a row is a `<tr>`, the source and the value are
+ *  `<td>`s, and each value cell is named by its source cell through
+ *  `aria-labelledby`, so assistive technology keeps the pair together. */
+export function renderBlock({
+  source,
+  entry,
+  doc,
+  highlight,
+  message = null,
+  idPrefix,
+}: RenderOptions): HTMLElement {
   const block = doc.createElement("div");
   block.className = "epher-block";
   if (message) block.append(messageRow(doc, message));
 
-  const grid = doc.createElement("div");
+  const grid = doc.createElement("table");
   grid.className = "epher-grid";
-  grid.setAttribute("role", "table");
+  const caption = doc.createElement("caption");
+  caption.className = "epher-caption";
+  caption.textContent = "epher fence source and values";
+  grid.append(caption);
   block.append(grid);
 
+  const prefix = idPrefix ?? `epher-${hashText(source)}`;
   const lines = source.split(/\r?\n/);
   const valuesByLine = groupByLine(entry?.values ?? [], lines.length);
   const diagnosticsByLine = groupByLine(entry?.diagnostics ?? [], lines.length);
   const graphsByLine = groupByLine(entry?.graphs ?? [], lines.length);
 
   for (const [index, line] of lines.entries()) {
-    const row = doc.createElement("div");
+    const row = doc.createElement("tr");
     row.className = "epher-row";
-    row.setAttribute("role", "row");
 
-    const sourceCell = doc.createElement("div");
+    const sourceCell = doc.createElement("td");
     sourceCell.className = "epher-source";
-    sourceCell.setAttribute("role", "cell");
+    sourceCell.id = `${prefix}-source-${index}`;
     sourceCell.innerHTML = highlight(line);
     row.append(sourceCell);
 
-    const valueCell = doc.createElement("div");
+    const valueCell = doc.createElement("td");
     valueCell.className = "epher-value";
-    valueCell.setAttribute("role", "cell");
+    valueCell.setAttribute("aria-labelledby", sourceCell.id);
     const labels = valuesByLine.get(index)?.map((value) => value.label);
     if (labels && labels.length > 0) {
       fillValueCell(doc, valueCell, labels.join("; "));
@@ -106,10 +128,11 @@ export function renderBlock({ source, entry, doc, highlight, message = null }: R
  *  an expand button, because the two-column grid stays aligned. */
 const MAX_LABEL = 80;
 
-/** Put one line's joined value label in its cell. The cell's accessible
- *  name is always the full label, even while the visible text is cut. */
+/** Put one line's joined value label in its cell. A label longer than
+ *  the limit is cut behind an expand button, because the two-column grid
+ *  stays aligned. The cell is named by its source cell, so the value is
+ *  always announced with the statement it belongs to. */
 function fillValueCell(doc: Document, cell: HTMLElement, label: string): void {
-  cell.setAttribute("aria-label", label);
   if (label.length <= MAX_LABEL) {
     cell.textContent = label;
     return;
@@ -149,14 +172,12 @@ function messageRow(doc: Document, message: BlockMessage): HTMLElement {
 
 /** One graph statement's snapshots as a full-width row under its line. */
 function graphRow(doc: Document, graph: GraphEntry): HTMLElement {
-  const row = doc.createElement("div");
+  const row = doc.createElement("tr");
   row.className = "epher-graph";
-  row.setAttribute("role", "row");
 
-  const cell = doc.createElement("div");
+  const cell = doc.createElement("td");
   cell.className = "epher-graph-cell";
-  cell.setAttribute("role", "cell");
-  cell.setAttribute("aria-colspan", "2");
+  cell.colSpan = 2;
 
   for (const text of graph.svgs) {
     const host = doc.createElement("div");
@@ -179,14 +200,12 @@ function graphRow(doc: Document, graph: GraphEntry): HTMLElement {
 
 /** One diagnostic as a full-width row under its statement's line. */
 function diagnosticRow(doc: Document, diagnostic: DiagnosticEntry): HTMLElement {
-  const row = doc.createElement("div");
+  const row = doc.createElement("tr");
   row.className = `epher-diagnostic ${severityClass(diagnostic.severity)}`;
-  row.setAttribute("role", "row");
 
-  const message = doc.createElement("div");
+  const message = doc.createElement("td");
   message.className = "epher-message";
-  message.setAttribute("role", "cell");
-  message.setAttribute("aria-colspan", "2");
+  message.colSpan = 2;
   message.textContent = diagnostic.message;
 
   row.append(message);

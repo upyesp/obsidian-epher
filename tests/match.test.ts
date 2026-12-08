@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchFence } from "../src/match";
+import { matchFence, matchFenceByLine } from "../src/match";
 
 interface Entry {
   content: string;
@@ -88,5 +88,43 @@ describe("matchFence indentation", () => {
     const entries = [entry("   x = 1"), entry("x = 1")];
 
     expect(matchFence(entries, "x = 1")?.index).toBe(1);
+  });
+});
+
+interface Located extends Entry {
+  startLine: number;
+}
+
+function located(content: string, startLine: number, label = content): Located {
+  return { content, startLine, label };
+}
+
+describe("matchFenceByLine", () => {
+  it("picks the identical fence whose content starts on its own line", () => {
+    const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
+
+    expect(matchFenceByLine(entries, 4)?.entry.label).toBe("first");
+    expect(matchFenceByLine(entries, 10)?.entry.label).toBe("second");
+  });
+
+  it("does not depend on registration order", () => {
+    const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
+
+    // A re-rendered section may register after its sibling; matching the
+    // later fence first must still leave the earlier one its own entry.
+    expect(matchFenceByLine(entries, 10)?.index).toBe(1);
+    expect(matchFenceByLine(entries, 4)?.index).toBe(0);
+  });
+
+  it("skips an entry the caller already used", () => {
+    const entries = [located("x = 1", 4), located("x = 1", 10)];
+
+    expect(matchFenceByLine(entries, 4, new Set([0]))).toBeNull();
+    expect(matchFenceByLine(entries, 10, new Set([0]))?.index).toBe(1);
+  });
+
+  it("returns null when no entry starts on that line", () => {
+    expect(matchFenceByLine([located("x = 1", 4)], 5)).toBeNull();
+    expect(matchFenceByLine([], 4)).toBeNull();
   });
 });

@@ -1,17 +1,15 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import Prism from "prismjs";
 import grammar from "../vendor/epher.prism.js";
 import { renderBlock, scopeCss, type FenceEntry } from "../src/render";
+import { fixtureNames, fixturePayload } from "./fixtures";
 
 const ROOT = process.cwd();
-const FIXTURES = join(ROOT, "vendor", "fixtures");
 
 function payload(name: string): { fences: FenceEntry[] } {
-  return JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8")) as {
-    fences: FenceEntry[];
-  };
+  return fixturePayload<{ fences: FenceEntry[] }>(name);
 }
 
 const highlight = (code: string): string =>
@@ -26,6 +24,7 @@ function renderFixture(name: string, index = 0): HTMLElement {
 function emptyEntry(overrides: Partial<FenceEntry> = {}): FenceEntry {
   return {
     content: "",
+    startLine: 0,
     values: [],
     diagnostics: [],
     graphs: [],
@@ -41,11 +40,6 @@ function sourceRows(block: HTMLElement): HTMLElement[] {
 function valueText(row: HTMLElement): string {
   return row.querySelector(".epher-value")?.textContent ?? "";
 }
-
-const fixtureNames = readdirSync(FIXTURES)
-  .filter((name) => name.endsWith(".md"))
-  .map((name) => name.slice(0, -3))
-  .sort();
 
 describe("renderBlock values", () => {
   it("puts each value on its statement's row", () => {
@@ -74,7 +68,7 @@ describe("renderBlock values", () => {
   });
 
   it("renders every fixture with a row per source line and its values in place", () => {
-    for (const name of fixtureNames) {
+    for (const name of fixtureNames()) {
       const fences = payload(name).fences;
       for (const [index, entry] of fences.entries()) {
         const block = renderBlock({
@@ -120,10 +114,12 @@ describe("renderBlock diagnostics", () => {
 
     expect(rows).toHaveLength(1);
     expect(diagnostic).not.toBeNull();
+    expect(diagnostic!.tagName).toBe("TR");
     expect(diagnostic!.textContent).toContain("division by zero");
     expect(diagnostic!.classList.contains("epher-severity-error")).toBe(true);
-    expect(diagnostic!.getAttribute("role")).toBe("row");
-    expect(diagnostic!.querySelector("[role='cell']")?.textContent).toContain("division by zero");
+    expect(diagnostic!.querySelector("td")?.tagName).toBe("TD");
+    expect(diagnostic!.querySelector("td")?.getAttribute("colspan")).toBe("2");
+    expect(diagnostic!.querySelector("td")?.textContent).toContain("division by zero");
     expect(rows[0]!.nextElementSibling).toBe(diagnostic);
   });
 
@@ -227,24 +223,67 @@ describe("renderBlock purity", () => {
 });
 
 describe("renderBlock accessibility", () => {
-  it("builds a role table whose values sit in their source row", () => {
+  it("builds a real table with a row per statement", () => {
     const block = renderFixture("values");
     expect(block.classList.contains("epher-block")).toBe(true);
 
     const grid = block.querySelector(".epher-grid")!;
-    expect(grid.getAttribute("role")).toBe("table");
+    expect(grid.tagName).toBe("TABLE");
+    expect(grid.getAttribute("role")).toBeNull();
+
+    const caption = grid.querySelector("caption");
+    expect(caption).not.toBeNull();
+    expect(caption!.classList.contains("epher-caption")).toBe(true);
+    expect(caption!.textContent).not.toBe("");
 
     for (const row of sourceRows(block)) {
-      expect(row.getAttribute("role")).toBe("row");
-      const sourceCell = row.querySelector(".epher-source")!;
-      const valueCell = row.querySelector(".epher-value")!;
-      expect(sourceCell.getAttribute("role")).toBe("cell");
-      expect(valueCell.getAttribute("role")).toBe("cell");
+      expect(row.tagName).toBe("TR");
+      expect(row.getAttribute("role")).toBeNull();
+      const cells = row.querySelectorAll("td");
+      expect([...cells].map((cell) => cell.classList[0])).toEqual(["epher-source", "epher-value"]);
+    }
+  });
+
+  it("associates each value cell with its source cell by id", () => {
+    const block = renderFixture("values");
+    const rows = sourceRows(block);
+
+    for (const row of rows) {
+      const sourceCell = row.querySelector<HTMLElement>(".epher-source")!;
+      const valueCell = row.querySelector<HTMLElement>(".epher-value")!;
+      const labelledBy = valueCell.getAttribute("aria-labelledby");
+
+      expect(sourceCell.id).not.toBe("");
+      expect(labelledBy).toBe(sourceCell.id);
+      expect(valueCell.getAttribute("aria-label")).toBeNull();
+      expect(block.querySelector(`#${labelledBy}`)).toBe(sourceCell);
     }
 
-    expect(block.querySelectorAll(".epher-value")[0]!.getAttribute("aria-label")).toBe("= 42");
-    expect(block.querySelectorAll(".epher-value")[0]!.getAttribute("aria-label")).toBe(
-      block.querySelectorAll(".epher-value")[0]!.textContent,
+    expect(rows[0]!.querySelector(".epher-value")?.textContent).toBe("= 42");
+  });
+
+  it("gives every block the host names its own ids", () => {
+    const source = "x = 1";
+    const first = renderBlock({
+      source,
+      entry: emptyEntry(),
+      doc: document,
+      highlight,
+      idPrefix: "fence-a",
+    });
+    const second = renderBlock({
+      source,
+      entry: emptyEntry(),
+      doc: document,
+      highlight,
+      idPrefix: "fence-b",
+    });
+
+    expect(first.querySelector(".epher-value")?.getAttribute("aria-labelledby")).toBe(
+      "fence-a-source-0",
+    );
+    expect(second.querySelector(".epher-value")?.getAttribute("aria-labelledby")).toBe(
+      "fence-b-source-0",
     );
   });
 });
@@ -257,7 +296,9 @@ describe("renderBlock graphs", () => {
 
     expect(rows).toHaveLength(1);
     expect(graph).not.toBeNull();
-    expect(graph!.getAttribute("role")).toBe("row");
+    expect(graph!.tagName).toBe("TR");
+    expect(graph!.querySelector(".epher-graph-cell")?.tagName).toBe("TD");
+    expect(graph!.querySelector("td")?.getAttribute("colspan")).toBe("2");
     expect(rows[0]!.nextElementSibling).toBe(graph);
     expect(graph!.querySelectorAll("svg")).toHaveLength(1);
     expect(graph!.querySelector("svg")!.getAttribute("role")).toBe("img");
@@ -333,7 +374,6 @@ describe("renderBlock long values", () => {
     expect(text!.textContent).not.toBe(label);
     expect(text!.textContent!.length).toBeLessThan(label.length);
     expect(text!.textContent!.startsWith(label.slice(0, 80))).toBe(true);
-    expect(cell.getAttribute("aria-label")).toBe(label);
   });
 
   it("shows the full label on click and collapses it again", () => {
@@ -380,10 +420,11 @@ describe("renderBlock without an entry", () => {
   it("renders an empty source as source rows only", () => {
     const block = renderBlock({ source: "", entry: null, doc: document, highlight });
 
-    expect(block.querySelectorAll(".epher-value[aria-label]")).toHaveLength(0);
+    expect(sourceRows(block)).toHaveLength(1);
+    expect(block.querySelector(".epher-value")?.textContent).toBe("");
     expect(block.querySelector(".epher-diagnostic")).toBeNull();
     expect(block.querySelector(".epher-graph")).toBeNull();
-    expect(block.textContent).toBe("");
+    expect(block.textContent).toBe("epher fence source and values");
   });
 });
 
@@ -391,6 +432,7 @@ describe("renderBlock on two identical fences", () => {
   it("renders each fence independently", () => {
     const fences = payload("identical-fences").fences;
     expect(fences).toHaveLength(2);
+    expect(fences[0]!.startLine).not.toBe(fences[1]!.startLine);
 
     const blocks = fences.map((entry) =>
       renderBlock({ source: entry.content, entry, doc: document, highlight }),
@@ -406,7 +448,7 @@ describe("renderBlock on two identical fences", () => {
 
 describe("renderBlock messages", () => {
   it("puts a message line before the grid and keeps the source", () => {
-    const text = "This note is over the 200-statement cap, so its epher blocks show their source only.";
+    const text = "This note is over the 200-statement cap, so its epher fences show their source only.";
     const block = renderBlock({
       source: "x = 1",
       entry: null,

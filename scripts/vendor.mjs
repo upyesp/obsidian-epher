@@ -6,8 +6,9 @@
 //   pnpm vendor --from ../epher
 //
 // The plugin's build never runs Rust and never uses the network; this
-// script is the only way the artifact enters the repository, and it
-// refuses a checkout whose version differs from the plugin's manifest.
+// script is the only way the artifact enters the repository. It refuses a
+// checkout whose engine differs from this plugin's version beyond the two
+// patch escapes the release rule allows (scripts/versions.mjs).
 
 import {
   cpSync,
@@ -21,7 +22,9 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fail } from "./cli.mjs";
 import { MANIFEST_NAME, VENDOR_DIR, readJson, sha256, sortedJson, walkFiles } from "./vendor-lib.mjs";
+import { patchEscapeError } from "./versions.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const STAGING = join(ROOT, ".vendor-tmp");
@@ -38,9 +41,8 @@ const PKG_FILES = [
   "package.json",
 ];
 
-function fail(message) {
-  console.error(`vendor: ${message}`);
-  process.exit(1);
+function failVendor(message) {
+  fail("vendor", message);
 }
 
 function parseFrom(argv) {
@@ -48,7 +50,7 @@ function parseFrom(argv) {
     const arg = argv[index];
     if (arg === "--from") {
       const value = argv[index + 1];
-      if (!value) fail("--from needs a path to an epher checkout");
+      if (!value) failVendor("--from needs a path to an epher checkout");
       return value;
     }
     if (arg.startsWith("--from=")) return arg.slice("--from=".length);
@@ -56,9 +58,9 @@ function parseFrom(argv) {
       console.log("usage: pnpm vendor --from <epher checkout>");
       process.exit(0);
     }
-    fail(`unknown argument: ${arg}`);
+    failVendor(`unknown argument: ${arg}`);
   }
-  fail("missing --from <epher checkout>");
+  failVendor("missing --from <epher checkout>");
 }
 
 /** The `[package]` table's version line, without a TOML parser. */
@@ -66,7 +68,7 @@ function cargoPackageVersion(path) {
   const manifest = readFileSync(path, "utf8");
   const table = manifest.split(/^\[/m).find((part) => part.startsWith("package]"));
   const match = table?.match(/^version = "([^"]+)"$/m);
-  if (!match) fail(`${path} carries no [package] version`);
+  if (!match) failVendor(`${path} carries no [package] version`);
   return match[1];
 }
 
@@ -86,13 +88,13 @@ const fixturesDir = join(from, "crates", "hosted", "fixtures");
 const grammar = join(from, "clients", "shared", "epher.prism.js");
 
 for (const path of [join(from, "VERSION"), pkgDir, fixturesDir, grammar]) {
-  if (!existsSync(path)) fail(`${from} is not an epher checkout: ${path} is missing`);
+  if (!existsSync(path)) failVendor(`${from} is not an epher checkout: ${path} is missing`);
 }
 
 const plugin = readJson(join(ROOT, "package.json"));
 const manifest = readJson(join(ROOT, "manifest.json"));
 if (plugin.version !== manifest.version) {
-  fail(`package.json is ${plugin.version}, manifest.json is ${manifest.version}; they must agree`);
+  failVendor(`package.json is ${plugin.version}, manifest.json is ${manifest.version}; they must agree`);
 }
 
 const epherVersion = readFileSync(join(from, "VERSION"), "utf8").trim();
@@ -104,10 +106,15 @@ for (const [label, version] of [
   ["crates/hosted/Cargo.toml", crateVersion],
   [`${ARTIFACT}.js engine_version()`, engineVersion],
 ]) {
-  if (version !== plugin.version) {
-    fail(`${label} says ${version}, the plugin's manifest says ${plugin.version}; nothing copied`);
+  if (version !== engineVersion) {
+    failVendor(`${label} says ${version}, the artifact reports ${engineVersion}; rebuild the artifact`);
   }
 }
+
+// The plugin version may take up to two patch escapes past the engine it
+// vendors; the next train resyncs the pair (ADR-0100).
+const versionProblem = patchEscapeError(plugin.version, engineVersion);
+if (versionProblem) failVendor(`${versionProblem}; nothing copied`);
 
 rmSync(STAGING, { recursive: true, force: true });
 mkdirSync(join(STAGING, "fixtures"), { recursive: true });
@@ -118,13 +125,13 @@ try {
   }
   cpSync(grammar, join(STAGING, "epher.prism.js"));
   for (const name of ["epher_hosted_bg.wasm", "package.json"]) {
-    if (!existsSync(join(STAGING, name))) fail(`the artifact is missing ${name}`);
+    if (!existsSync(join(STAGING, name))) failVendor(`the artifact is missing ${name}`);
   }
 
   const fixtures = readdirSync(fixturesDir)
     .filter((name) => name.endsWith(".md") || name.endsWith(".json"))
     .sort();
-  if (fixtures.length === 0) fail(`${fixturesDir} holds no fixture notes`);
+  if (fixtures.length === 0) failVendor(`${fixturesDir} holds no fixture notes`);
   for (const name of fixtures) {
     cpSync(join(fixturesDir, name), join(STAGING, "fixtures", basename(name)));
   }
@@ -134,18 +141,18 @@ try {
     files[path] = sha256(readFileSync(join(STAGING, path)));
   }
 
-  writeFileSync(join(STAGING, MANIFEST_NAME), sortedJson({ engineVersion: plugin.version, files }));
+  writeFileSync(join(STAGING, MANIFEST_NAME), sortedJson({ engineVersion, files }));
 
   const vendor = join(ROOT, VENDOR_DIR);
   rmSync(vendor, { recursive: true, force: true });
   renameSync(STAGING, vendor);
 
-  console.log(`vendored engine ${plugin.version} from ${from}`);
+  console.log(`vendored engine ${engineVersion} from ${from} (plugin ${plugin.version})`);
   for (const [path, hash] of Object.entries(files)) {
     console.log(`  ${hash.slice(0, 12)}  ${path}`);
   }
   console.log(`wrote ${VENDOR_DIR}/${MANIFEST_NAME} (${Object.keys(files).length} files)`);
 } catch (error) {
   rmSync(STAGING, { recursive: true, force: true });
-  fail(error.message);
+  failVendor(error.message);
 }

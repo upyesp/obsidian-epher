@@ -2,7 +2,7 @@
   "name": "obsidian-epher",
   "version": "0.9.33",
   "private": true,
-  "description": "Obsidian community plugin that renders epher fenced code blocks in notes (ADR-0100).",
+  "description": "Obsidian community plugin that renders epher fences in notes (ADR-0100).",
   "license": "MIT",
   "author": "epher contributors",
   "packageManager": "pnpm@12.15.0",
@@ -26,5 +26,8 @@
     "prismjs": "^1.30.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
   }
 }
