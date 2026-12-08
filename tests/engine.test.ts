@@ -47,3 +47,19 @@ describe("createEngine", () => {
     expect(payload.fences[0]?.values[0]?.label).toBe("= 42");
   });
 });
+
+describe("createEngine after a trap", () => {
+  it("gives the next engine a fresh wasm instance", () => {
+    const trapped = createEngine(wasm);
+    expect(() =>
+      trapped.analyze("```epher\ndef f(n) = f(n + 1)\nf(1)\n```\n"),
+    ).toThrow();
+
+    // The trapped instance's memory is unusable (the old engine traps
+    // again), so recovery depends on a genuinely new instance.
+    const recovered = createEngine(wasm);
+    const payload = recovered.analyze("```epher\nx = 6 * 7\n```\n");
+
+    expect(payload.fences[0]?.values[0]?.label).toBe("= 42");
+  });
+});

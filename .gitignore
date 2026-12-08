@@ -4,3 +4,4 @@ main.js.map
 .vendor-tmp/
 coverage/
 *.log
+dist/

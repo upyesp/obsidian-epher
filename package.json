@@ -14,7 +14,8 @@
     "test": "vitest run",
     "check:vendor": "node scripts/check-vendor.mjs",
     "vendor": "node scripts/vendor.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "package": "node scripts/build.mjs && node scripts/package.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

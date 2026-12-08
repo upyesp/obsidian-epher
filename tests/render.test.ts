@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import Prism from "prismjs";
 import grammar from "../vendor/epher.prism.js";
-import { renderBlock, type FenceEntry } from "../src/render";
+import { renderBlock, scopeCss, type FenceEntry } from "../src/render";
 
 const ROOT = process.cwd();
 const FIXTURES = join(ROOT, "vendor", "fixtures");
@@ -401,5 +401,93 @@ describe("renderBlock on two identical fences", () => {
     }
     expect(blocks[0]).not.toBe(blocks[1]);
     expect(blocks[0]!.outerHTML).toBe(blocks[1]!.outerHTML);
+  });
+});
+
+describe("renderBlock messages", () => {
+  it("puts a message line before the grid and keeps the source", () => {
+    const text = "This note is over the 200-statement cap, so its epher blocks show their source only.";
+    const block = renderBlock({
+      source: "x = 1",
+      entry: null,
+      doc: document,
+      highlight,
+      message: { text, severity: "notice" },
+    });
+    const message = block.querySelector(".epher-block-message");
+
+    expect(message).not.toBeNull();
+    expect(message!.textContent).toBe(text);
+    expect(message!.classList.contains("epher-severity-information")).toBe(true);
+    expect(message!.nextElementSibling).toBe(block.querySelector(".epher-grid"));
+    expect(block.textContent).toContain("x = 1");
+  });
+
+  it("marks a trap's line as an error", () => {
+    const block = renderBlock({
+      source: "f(1)",
+      entry: null,
+      doc: document,
+      highlight,
+      message: { text: "Evaluation failed; it retries when you edit the note", severity: "error" },
+    });
+    const message = block.querySelector(".epher-block-message");
+
+    expect(message!.classList.contains("epher-severity-error")).toBe(true);
+  });
+
+  it("renders no message row when none is given", () => {
+    const block = renderBlock({ source: "x = 1", entry: null, doc: document, highlight });
+
+    expect(block.querySelector(".epher-block-message")).toBeNull();
+  });
+});
+
+describe("scopeCss", () => {
+  it("prefixes every selector in a rule and in a selector list", () => {
+    const scoped = scopeCss(".curve { fill: none; } .grid, .axis { stroke: #fff; }", "epher-svg-1");
+
+    expect(scoped).toBe(
+      ".epher-svg-1 .curve { fill: none; } .epher-svg-1 .grid, .epher-svg-1 .axis { stroke: #fff; }",
+    );
+  });
+
+  it("scopes the rules inside an @media block", () => {
+    const scoped = scopeCss("@media (min-width: 1px) { .curve { fill: none; } }", "epher-svg-2");
+
+    expect(scoped).toBe("@media (min-width: 1px) {.epher-svg-2 .curve { fill: none; }}");
+  });
+
+  it("leaves a keyframes block alone", () => {
+    const css = "@keyframes fade { from { opacity: 0; } to { opacity: 1; } }";
+    expect(scopeCss(css, "epher-svg-3")).toBe(css);
+  });
+});
+
+describe("renderBlock graph style scoping", () => {
+  const selectors = /(^|[},]\s*)\.(curve|grid|axis|label|tick|poi|poi-label|trace|fill)\b/;
+
+  it("scopes each SVG's rules to a class on its root", () => {
+    const svgRoot = renderFixture("one-graph").querySelector(".epher-graph svg")!;
+    const scope = [...svgRoot.classList].find((name) => name.startsWith("epher-svg-"));
+
+    expect(scope).toBeDefined();
+    const style = svgRoot.querySelector("style");
+
+    expect(style).not.toBeNull();
+    expect(style!.textContent).toContain(`.${scope} .curve`);
+    expect(style!.textContent).not.toMatch(selectors);
+  });
+
+  it("gives two different SVGs their own scope", () => {
+    const svgs = renderFixture("two-graphs").querySelectorAll(".epher-graph svg");
+    const first = svgs[0]!;
+    const second = svgs[1]!;
+    const scopeOf = (root: Element): string | undefined =>
+      [...root.classList].find((name) => name.startsWith("epher-svg-"));
+
+    expect(scopeOf(first)).toBeDefined();
+    expect(scopeOf(second)).toBeDefined();
+    expect(scopeOf(first)).not.toBe(scopeOf(second));
   });
 });

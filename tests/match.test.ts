@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { matchFence } from "../src/match";
+
+interface Entry {
+  content: string;
+  label: string;
+}
+
+function entry(content: string, label = content): Entry {
+  return { content, label };
+}
+
+describe("matchFence", () => {
+  it("matches a fence by its exact content", () => {
+    const entries = [entry("x = 1"), entry("y = 2")];
+    const match = matchFence(entries, "y = 2");
+
+    expect(match?.index).toBe(1);
+    expect(match?.entry.label).toBe("y = 2");
+  });
+
+  it("returns null when no entry holds the content", () => {
+    expect(matchFence([entry("x = 1")], "y = 2")).toBeNull();
+    expect(matchFence([], "x = 1")).toBeNull();
+  });
+
+  it("matches identical fences to distinct entries in order", () => {
+    const entries = [entry("x = 1", "first"), entry("x = 1", "second")];
+
+    const first = matchFence(entries, "x = 1");
+    expect(first?.index).toBe(0);
+    expect(first?.entry.label).toBe("first");
+
+    const second = matchFence(entries, "x = 1", new Set([first!.index]));
+    expect(second?.index).toBe(1);
+    expect(second?.entry.label).toBe("second");
+  });
+
+  it("skips an entry the caller already used", () => {
+    const entries = [entry("x = 1"), entry("x = 1")];
+
+    const match = matchFence(entries, "x = 1", new Set([0]));
+    expect(match?.index).toBe(1);
+  });
+
+  it("falls back to trimming the trailing whitespace Obsidian drops", () => {
+    const entries = [entry("x = 1\ny = 2")];
+
+    for (const source of ["x = 1\ny = 2  ", "x = 1\ny = 2\n", "x = 1\ny = 2 \n "]) {
+      expect(matchFence(entries, source)?.index).toBe(0);
+    }
+  });
+
+  it("prefers an exact match over a trimmed one anywhere in the payload", () => {
+    const entries = [entry("x = 1 "), entry("x = 1")];
+
+    expect(matchFence(entries, "x = 1")?.index).toBe(1);
+  });
+
+  it("normalizes CRLF on either side", () => {
+    const crlf = [entry("x = 1\r\ny = 2")];
+    const lf = [entry("x = 1\ny = 2")];
+
+    expect(matchFence(crlf, "x = 1\ny = 2")?.index).toBe(0);
+    expect(matchFence(lf, "x = 1\r\ny = 2")?.index).toBe(0);
+  });
+
+  it("keeps indentation beyond a fence's own significant", () => {
+    expect(matchFence([entry("    x = 1")], "x = 1")).toBeNull();
+  });
+});
+
+describe("matchFence indentation", () => {
+  it("matches a fence Obsidian de-indented by the opening fence's indent", () => {
+    const entries = [entry("   x = 1\n   y = x + 1")];
+
+    expect(matchFence(entries, "x = 1\ny = x + 1")?.index).toBe(0);
+  });
+
+  it("keeps indentation beyond the fence's own", () => {
+    const entries = [entry("      inner = 1")];
+
+    expect(matchFence(entries, "   inner = 1")?.index).toBe(0);
+    expect(matchFence(entries, "inner = 1")).toBeNull();
+  });
+
+  it("still prefers an exact match", () => {
+    const entries = [entry("   x = 1"), entry("x = 1")];
+
+    expect(matchFence(entries, "x = 1")?.index).toBe(1);
+  });
+});
