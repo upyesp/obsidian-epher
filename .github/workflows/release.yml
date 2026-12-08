@@ -1,0 +1,90 @@
+name: Release
+
+# A release is dispatched by hand from main. The workflow reads the
+# version from manifest.json, refuses any other ref, installs, type-checks,
+# tests and packages, then creates the tag and the GitHub release at the
+# dispatched commit. The release carries exactly the three files
+# Obsidian's installer reads (ADR-0100).
+#
+# There is deliberately no `push: tags` trigger: a hand-cut tag would skip
+# the checks below, and the directory requires the tag to equal the
+# manifest version while the release carries that same commit's build.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: validate, test, package, publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the main branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "release: dispatch this workflow on main, not $GITHUB_REF; nothing published" >&2
+            exit 1
+          fi
+
+      - name: Check out the dispatched commit
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Read the version from manifest.json
+        id: version
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release: manifest version $version"
+
+      - name: Refuse a version that is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "release: $VERSION already has a GitHub release; bump manifest.json" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null 2>&1; then
+            echo "release: tag $VERSION already exists; bump manifest.json" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the vendored engine
+        run: pnpm check:vendor
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Package the release
+        run: pnpm package
+
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
+            --notes "epher $VERSION for Obsidian. The release carries main.js, manifest.json and styles.css." \
+            dist/main.js dist/manifest.json dist/styles.css
