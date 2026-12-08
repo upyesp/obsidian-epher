@@ -1,0 +1,136 @@
+/* epher: an ```epher fence as a two-column grid, source left, value
+   right-aligned on its own line (ADR-0100). Every colour comes from the
+   active Obsidian theme, so light and dark both read without the plugin
+   knowing which is on. The engine's SVG carries its own palette ink. */
+
+.epher-block {
+  margin: 1em 0;
+  color: var(--text-normal);
+}
+
+.epher-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  column-gap: 1.5em;
+  row-gap: 0.1em;
+  align-items: baseline;
+  padding: 0.6em 0.8em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 6px);
+  background: var(--background-secondary);
+  font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: var(--font-ui-small, 0.9em);
+  line-height: 1.55;
+}
+
+/* The row is a role="row" wrapper only: display: contents lets its two
+   cells join the grid above, so every row shares one value column. */
+.epher-row {
+  display: contents;
+}
+
+.epher-source {
+  min-width: 0;
+  padding: 0.05em 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.epher-value {
+  min-width: 0;
+  padding: 0.05em 0;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.epher-value-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.epher-expand {
+  margin-left: 0.35em;
+  padding: 0 0.35em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 4px);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.epher-expand:hover,
+.epher-expand:focus-visible {
+  color: var(--text-normal);
+  border-color: var(--text-muted);
+}
+
+.epher-diagnostic,
+.epher-graph {
+  grid-column: 1 / -1;
+}
+
+.epher-diagnostic {
+  padding: 0.1em 0 0.1em 0.5em;
+  border-left: 2px solid currentColor;
+  font-size: 0.9em;
+}
+
+.epher-severity-error {
+  color: var(--text-error);
+}
+
+.epher-severity-warning {
+  color: var(--text-warning);
+}
+
+.epher-severity-information {
+  color: var(--text-accent);
+}
+
+.epher-severity-hint {
+  color: var(--text-muted);
+}
+
+.epher-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.epher-graph {
+  padding: 0.4em 0 0.2em;
+}
+
+.epher-graph-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  align-items: center;
+}
+
+/* The engine's graph palette is drawn for the calculator's dark canvas
+   (ADR-0099); keep that canvas under it so the labels stay legible in a
+   light vault too. */
+.epher-graph-svg {
+  width: 100%;
+  padding: 0.5em;
+  border-radius: var(--radius-s, 4px);
+  background: #141416;
+}
+
+.epher-graph-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (max-width: 480px) {
+  .epher-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 0.75em;
+    padding: 0.5em;
+  }
+}
