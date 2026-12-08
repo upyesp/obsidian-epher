@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { glueFactorySource } from "./glue-factory.mjs";
 import { checkVendor, readJson } from "./vendor-lib.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -110,6 +111,7 @@ const inlineModule = [
   `export const wasmBase64 = ${JSON.stringify(base64)};`,
   "",
 ].join("\n");
+const glueModule = glueFactorySource(ROOT);
 
 await build({
   absWorkingDir: ROOT,
@@ -133,6 +135,14 @@ await build({
         }));
         builder.onLoad({ filter: /.*/, namespace: "epher-inline" }, () => ({
           contents: inlineModule,
+          loader: "js",
+        }));
+        builder.onResolve({ filter: /^virtual:epher-glue$/ }, (args) => ({
+          path: args.path,
+          namespace: "epher-glue",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "epher-glue" }, () => ({
+          contents: glueModule,
           loader: "js",
         }));
       },
@@ -171,12 +181,43 @@ for (const name of ["manifest.json", "styles.css"]) {
 // Smoke the artifact the way Obsidian will load it: main.js as CommonJS,
 // the Obsidian API stubbed, fetch made fatal. This proves the inlined
 // bytes decode, the glue instantiates, and analyze answers, all from the
-// bundle that was just written.
+// bundle that was just written. The stub only carries the members the
+// plugin's onload touches; the post processor is never invoked.
 const require = Module.createRequire(import.meta.url);
 const originalLoad = Module._load;
 const realFetch = globalThis.fetch;
+
+class StubPlugin {
+  constructor(app, manifest) {
+    this.app = app;
+    this.manifest = manifest;
+  }
+  async loadData() {
+    return null;
+  }
+  async saveData() {}
+  registerMarkdownPostProcessor() {}
+  addSettingTab() {}
+  registerEvent() {}
+}
+
+const obsidianStub = {
+  Plugin: StubPlugin,
+  PluginSettingTab: class PluginSettingTab {
+    constructor(app, plugin) {
+      this.app = app;
+      this.plugin = plugin;
+      this.containerEl = {};
+    }
+  },
+  Setting: class Setting {},
+  TFile: class TFile {},
+  TAbstractFile: class TAbstractFile {},
+  loadPrism: async () => ({ languages: {}, highlight: (code) => code }),
+};
+
 Module._load = function (request, ...rest) {
-  if (request === "obsidian") return { Plugin: class Plugin {} };
+  if (request === "obsidian") return obsidianStub;
   return originalLoad.call(this, request, ...rest);
 };
 globalThis.fetch = () => {
@@ -184,15 +225,32 @@ globalThis.fetch = () => {
 };
 try {
   const { default: EpherPlugin } = require(OUT);
-  const plugin = new EpherPlugin({}, { id: "epher" });
+  const app = { vault: { on: () => ({}) } };
+  const plugin = new EpherPlugin(app, { id: "epher" });
   await plugin.onload();
-  const engine = plugin.getEngine();
-  if (engine?.version !== vendor.manifest.engineVersion) {
-    fail(`main.js loaded engine ${String(engine?.version)}, expected ${vendor.manifest.engineVersion}`);
+  const engine = await plugin.ensureEngine();
+  if (engine.version !== vendor.manifest.engineVersion) {
+    fail(`main.js loaded engine ${String(engine.version)}, expected ${vendor.manifest.engineVersion}`);
   }
   const note = "```epher\nx = 6 * 7\n```\n";
   const value = engine.analyze(note).fences[0]?.values[0]?.label;
   if (value !== "= 42") fail(`main.js analyzed a fence to ${String(value)}, expected = 42`);
+
+  // The trap story from the bundle: a runaway recursion traps, and the
+  // next engine gets a fresh wasm instance and analyzes again.
+  let trapped = false;
+  try {
+    engine.analyze("```epher\ndef f(n) = f(n + 1)\nf(1)\n```\n");
+  } catch {
+    trapped = true;
+  }
+  if (!trapped) fail("a runaway recursion did not trap; trap recovery is untested");
+  plugin.onunload();
+  const recovered = await plugin.ensureEngine();
+  const recoveredValue = recovered.analyze(note).fences[0]?.values[0]?.label;
+  if (recoveredValue !== "= 42") {
+    fail(`a fresh engine did not recover after a trap (got ${String(recoveredValue)})`);
+  }
 } finally {
   Module._load = originalLoad;
   globalThis.fetch = realFetch;
@@ -201,4 +259,4 @@ try {
 console.log(`build: engine ${vendor.manifest.engineVersion} (every sha256 matches)`);
 console.log(`build: wasm ${wasm.length} raw, ${gzipped.length} gzipped, ${base64.length} base64`);
 console.log(`build: main.js ${size} bytes, over the ${MIN_MAIN_JS}-byte floor`);
-console.log("build: manifest valid, no wasm fetch, engine analyzes from the bundle");
+console.log("build: manifest valid, no wasm fetch, engine analyzes from the bundle, trap recovery works");

@@ -3,14 +3,16 @@
 // (see ./inline.ts), hands them here, and gets the analysis payload the
 // renderer consumes.
 //
+// The glue arrives through a generated factory (scripts/glue-factory.mjs):
+// wasm-bindgen keeps its instance in module scope and its `initSync` is a
+// singleton, so a trapped instance could never be replaced. Every
+// createEngine() call gets a fresh module scope instead, which is what
+// makes the plugin's trap recovery possible.
+//
 // `initSync` never fetches: the plugin carries the wasm in main.js, so
-// the glue's async loader is deliberately unused and esbuild drops it.
+// the glue's async loader is deliberately left out of the factory.
 
-import {
-  analyze as analyzeMarkdown,
-  engine_version as engineVersion,
-  initSync,
-} from "../vendor/epher_hosted.js";
+import { createGlue } from "virtual:epher-glue";
 import type { FenceEntry } from "./render.js";
 
 /** One fence's values, diagnostics and graphs. The shape is the engine's
@@ -30,19 +32,21 @@ export interface Engine {
 }
 
 /**
- * Instantiate the vendored wasm with the vendored glue.
+ * Instantiate a fresh copy of the vendored wasm with a fresh copy of the
+ * vendored glue.
  *
- * The glue's `initSync` is idempotent, so calling this once per plugin
- * instance (and once per test process) is enough.
+ * Each engine owns its wasm instance; the plugin keeps one at a time and
+ * replaces it after a trap.
  */
 export function createEngine(wasmBytes: Uint8Array): Engine {
-  initSync({ module: wasmBytes });
-  const version = engineVersion();
+  const glue = createGlue();
+  glue.initSync({ module: wasmBytes });
+  const version = glue.engine_version();
 
   return {
     version,
     analyze(markdown: string): AnalysisPayload {
-      return JSON.parse(analyzeMarkdown(markdown)) as AnalysisPayload;
+      return JSON.parse(glue.analyze(markdown)) as AnalysisPayload;
     },
   };
 }

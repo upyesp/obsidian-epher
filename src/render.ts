@@ -34,6 +34,13 @@ export interface FenceEntry {
   graphs: GraphEntry[];
 }
 
+/** A line shown above the grid instead of values: a cap's message or a
+ *  wasm trap's one error line. */
+export interface BlockMessage {
+  text: string;
+  severity: "notice" | "error";
+}
+
 /** What the renderer needs from its host. `doc` makes the result belong
  *  to the Obsidian document; `highlight` is the shared Prism grammar,
  *  passed in so the renderer never imports Prism or Obsidian itself. */
@@ -42,12 +49,15 @@ export interface RenderOptions {
   entry: FenceEntry | null;
   doc: Document;
   highlight: (code: string) => string;
+  /** A cap or trap line above the grid, or `null` for none. */
+  message?: BlockMessage | null;
 }
 
 /** A fence's source and values as the two-column grid of a note. */
-export function renderBlock({ source, entry, doc, highlight }: RenderOptions): HTMLElement {
+export function renderBlock({ source, entry, doc, highlight, message = null }: RenderOptions): HTMLElement {
   const block = doc.createElement("div");
   block.className = "epher-block";
+  if (message) block.append(messageRow(doc, message));
 
   const grid = doc.createElement("div");
   grid.className = "epher-grid";
@@ -127,6 +137,16 @@ function fillValueCell(doc: Document, cell: HTMLElement, label: string): void {
   cell.append(text, button);
 }
 
+/** The line above the grid, for a capped note or a trap. */
+function messageRow(doc: Document, message: BlockMessage): HTMLElement {
+  const row = doc.createElement("div");
+  const severity =
+    message.severity === "error" ? "epher-severity-error" : "epher-severity-information";
+  row.className = `epher-block-message ${severity}`;
+  row.textContent = message.text;
+  return row;
+}
+
 /** One graph statement's snapshots as a full-width row under its line. */
 function graphRow(doc: Document, graph: GraphEntry): HTMLElement {
   const row = doc.createElement("div");
@@ -146,7 +166,9 @@ function graphRow(doc: Document, graph: GraphEntry): HTMLElement {
     const parsed = new DOMParser().parseFromString(text, "image/svg+xml");
     const root = parsed.documentElement;
     if (parsed.getElementsByTagName("parsererror").length === 0 && root.localName === "svg") {
-      host.append(doc.importNode(root, true));
+      const imported = doc.importNode(root, true);
+      scopeGraphStyles(imported, text);
+      host.append(imported);
       cell.append(host);
     }
   }
@@ -169,6 +191,128 @@ function diagnosticRow(doc: Document, diagnostic: DiagnosticEntry): HTMLElement 
 
   row.append(message);
   return row;
+}
+
+/** Scope one graph's stylesheet to a class unique to that SVG document.
+ *  The engine's SVG carries a `<style>` whose rules (`.curve`, `.grid`,
+ *  `.axis`, ...) are document-wide once the SVG is inserted, so an
+ *  unscoped graph would restyle the vault; prefixing every selector with
+ *  the root's own class keeps the rules inside the picture. */
+function scopeGraphStyles(root: Element, source: string): void {
+  const style = root.querySelector("style");
+  if (!style || !style.textContent) return;
+  const scope = `epher-svg-${hashText(source)}`;
+  root.classList.add(scope);
+  style.textContent = scopeCss(style.textContent, scope);
+}
+
+/** A stable short hash of an SVG document. Identical documents share a
+ *  scope (and identical rules), different ones get different scopes, and
+ *  the same block renders the same markup every time. */
+function hashText(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/**
+ * Prefix every selector in a stylesheet with `.<scope>`, so the rules
+ * reach only the descendants of the element carrying that class.
+ * Selector lists are scoped one by one; `@media` and `@supports` keep
+ * their prelude and have their inner rules scoped; other at-rules
+ * (`@keyframes`, `@font-face`) pass through untouched, because their
+ * inner blocks are positions or descriptors, not selectors.
+ */
+export function scopeCss(css: string, scope: string): string {
+  const prefix = `.${scope}`;
+  const rules: string[] = [];
+  let index = 0;
+
+  while (index < css.length) {
+    const open = nextBrace(css, index);
+    if (open === -1) break;
+    const close = matchingBrace(css, open);
+    if (close === -1) break;
+    const prelude = css.slice(index, open).trim();
+    const body = css.slice(open + 1, close);
+
+    if (prelude.startsWith("@")) {
+      rules.push(
+        /^@(media|supports)\b/i.test(prelude)
+          ? `${prelude} {${scopeCss(body, scope)}}`
+          : `${prelude} {${body}}`,
+      );
+    } else {
+      const selectors = prelude
+        .split(",")
+        .map((selector) => `${prefix} ${selector.trim()}`)
+        .join(", ");
+      rules.push(`${selectors} {${body}}`);
+    }
+    index = close + 1;
+  }
+
+  return rules.join(" ");
+}
+
+/** The next `{` in the stylesheet, skipping comments and quoted text. */
+function nextBrace(css: string, from: number): number {
+  let index = from;
+  while (index < css.length) {
+    const character = css[index]!;
+    if (character === "/" && css[index + 1] === "*") {
+      const end = css.indexOf("*/", index + 2);
+      if (end === -1) return -1;
+      index = end + 2;
+    } else if (character === '"' || character === "'") {
+      index = skipString(css, index);
+    } else if (character === "{") {
+      return index;
+    } else {
+      index += 1;
+    }
+  }
+  return -1;
+}
+
+/** The `}` matching the `{` at `open`, skipping comments, strings and
+ *  nested blocks. */
+function matchingBrace(css: string, open: number): number {
+  let depth = 0;
+  let index = open;
+  while (index < css.length) {
+    const character = css[index]!;
+    if (character === "/" && css[index + 1] === "*") {
+      const end = css.indexOf("*/", index + 2);
+      if (end === -1) return -1;
+      index = end + 2;
+    } else if (character === '"' || character === "'") {
+      index = skipString(css, index);
+    } else {
+      if (character === "{") depth += 1;
+      else if (character === "}") {
+        depth -= 1;
+        if (depth === 0) return index;
+      }
+      index += 1;
+    }
+  }
+  return -1;
+}
+
+/** The index just past the string starting at `start`. */
+function skipString(css: string, start: number): number {
+  const quote = css[start];
+  let index = start + 1;
+  while (index < css.length) {
+    if (css[index] === "\\") index += 2;
+    else if (css[index] === quote) return index + 1;
+    else index += 1;
+  }
+  return index;
 }
 
 /** The protocol's severity numbers as classes: 1 error, 2 warning,

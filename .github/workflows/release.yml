@@ -1,0 +1,68 @@
+name: Release
+
+# A release is a pushed tag named exactly like manifest.json's version,
+# with no v prefix. The release carries the three files Obsidian's
+# installer reads and nothing else (ADR-0100).
+
+on:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: validate, test, package, publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Validate the release tag
+        run: |
+          node --input-type=module - <<'EOF'
+          import { readFileSync } from "node:fs";
+
+          const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
+          const tag = process.env.GITHUB_REF_NAME ?? "";
+          if (tag.startsWith("v")) {
+            console.error(`release: the tag ${tag} has a v prefix; use ${manifest.version}`);
+            process.exit(1);
+          }
+          if (tag !== manifest.version) {
+            console.error(`release: the tag ${tag} must equal the manifest version ${manifest.version}`);
+            process.exit(1);
+          }
+          console.log(`release: tag ${tag} equals the manifest version`);
+          EOF
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Package the release
+        run: pnpm package
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "epher $GITHUB_REF_NAME for Obsidian. The release carries main.js, manifest.json and styles.css." \
+            dist/main.js dist/manifest.json dist/styles.css

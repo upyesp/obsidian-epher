@@ -8,6 +8,16 @@
   color: var(--text-normal);
 }
 
+/* A capped note or a wasm trap: one line above the grid, so a block that
+   was not evaluated says why instead of looking empty. Severity colours
+   come from the diagnostic classes below. */
+.epher-block-message {
+  margin: 0 0 0.35em;
+  padding-left: 0.5em;
+  border-left: 2px solid currentColor;
+  font-size: var(--font-ui-small, 0.9em);
+}
+
 .epher-grid {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
