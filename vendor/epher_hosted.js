@@ -3,7 +3,8 @@
 /**
  * Analyze one note's markdown into the payload a hosted Extension
  * renders: the fences in document order, each with its values,
- * diagnostics and graphs (ADR-0100).
+ * diagnostics and graphs (ADR-0100). A note over either cap answers
+ * with `capped` and its source only, without evaluating.
  * @param {string} markdown
  * @returns {string}
  */

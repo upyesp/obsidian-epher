@@ -1,18 +1,48 @@
-// Match a rendered fence to its entry in the engine's payload. The
-// payload carries no absolute positions (ADR-0100), so the fence's own
-// content is the key: the post processor hands over the source Obsidian
-// rendered and gets the entry that analyzed the same text. Identical
-// fences are told apart by the caller's set of used entries.
+// Match a rendered fence to its entry in the engine's payload. The fence's
+// identity is its `startLine`, the payload's one absolute coordinate: the
+// post processor pairs it with the rendered section's own line number
+// (`ctx.getSectionInfo(el)?.lineStart`, so the content starts one line
+// later). Two identical fences therefore keep their own entries without
+// depending on registration order.
+//
+// Obsidian does not always give a section for a post processor's element,
+// so the fence's own content stays as the fallback: the post processor
+// hands over the source Obsidian rendered and gets the entry that analyzed
+// the same text. Identical fences are told apart there by the caller's set
+// of used entries.
 
 /** What a payload entry must carry to be matched: its verbatim source. */
 export interface ContentEntry {
   content: string;
 }
 
+/** What a payload entry must carry to be located: its identity line. */
+export interface LocatedEntry extends ContentEntry {
+  /** The 0-based markdown line of the fence's first content line. */
+  startLine: number;
+}
+
 /** One matched payload entry and its index in the payload. */
 export interface FenceMatch<T extends ContentEntry> {
   entry: T;
   index: number;
+}
+
+/**
+ * Find the payload entry whose first content line is `contentStart`, the
+ * section's `lineStart + 1`, skipping entries the caller already used.
+ * Returns `null` when no entry starts there, so the caller can fall back
+ * to the content matcher.
+ */
+export function matchFenceByLine<T extends LocatedEntry>(
+  entries: readonly T[],
+  contentStart: number,
+  used: ReadonlySet<number> = new Set(),
+): FenceMatch<T> | null {
+  for (const [index, entry] of entries.entries()) {
+    if (!used.has(index) && entry.startLine === contentStart) return { entry, index };
+  }
+  return null;
 }
 
 /** Compare forms: the exact text first, then with trailing whitespace
@@ -28,7 +58,8 @@ function normalize(content: string): string {
 /**
  * Find the payload entry holding `source`, skipping entries the caller
  * already used. Returns `null` when no entry matches, so the caller
- * renders the source alone.
+ * renders the source alone. This is the fallback for a section Obsidian
+ * could not locate; when it can, `matchFenceByLine` is exact.
  */
 export function matchFence<T extends ContentEntry>(
   entries: readonly T[],

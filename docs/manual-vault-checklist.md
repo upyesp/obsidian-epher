@@ -162,8 +162,8 @@ PY
 ```
 
 - [ ] Copy it into the vault and open it in Reading view: the fence shows
-      its source plus a line naming the 200-statement cap. Nothing is
-      evaluated (no values).
+      its source plus a line naming the 200-statement cap and the 201
+      projected statements. Nothing is evaluated (no values).
 - [ ] Change the fence to 200 statements and save: the values render and
       the cap line is gone.
 
@@ -179,7 +179,7 @@ PY
 ```
 
 - [ ] Open it in Reading view: the fence shows its source plus a line
-      naming the 128 KB cap.
+      naming the 128 KB cap and the projected byte count.
 - [ ] Cut one character (131072 bytes) and save: the cap line is gone.
       A comment-only fence renders with no values, which is correct.
 
@@ -199,10 +199,14 @@ f(1)
 - [ ] Open it in Reading view. Within a moment the fence shows the one
       line **Evaluation failed; it retries when you edit the note**.
       Obsidian stays responsive; the plugin is not disabled.
+- [ ] Add a second epher fence below it (`x = 1`) and reopen the note: the
+      error line appears once, above the first fence, and the second fence
+      still shows its source. A wasm trap has no fence location, so the
+      plugin cannot place the line at the fence that caused it.
 - [ ] Open `basics.md` (from step 3) in another pane: its values still
       render, so the rest of the vault works.
 - [ ] Edit the trap fence to `x = 1`, save, and return to Reading view:
-      the error line is gone and `= 1` appears.
+      the error line is gone and `= 1` appears in both fences.
 - [ ] Repeat the trap, then edit only the note's prose (not the fence):
       the retry runs again, and the error line stays (the note still
       traps). This is the retry-on-edit behaviour, not a regression.
@@ -218,8 +222,8 @@ f(1)
 - [ ] Settings shows **epher** with the Automatic evaluation switch (the
       plugin is not desktop-only).
 - [ ] If nothing renders on an iPhone or iPad, record the iOS version.
-      The engine is decoded with `DecompressionStream`, which WebKit
-      gained in iOS 16.4; an older device cannot start it.
+      The engine decode uses fflate, not `DecompressionStream`, so the
+      plugin does not require iOS 16.4; an older device should still work.
 
 ## 14. Line endings and fence forms
 
@@ -230,7 +234,31 @@ f(1)
       note) rather than blanking the page.
 - [ ] An empty epher fence shows an empty grid, not an error.
 
-## 15. Uninstall leaves the notes untouched
+## 15. Two byte-identical fences
+
+Create `identical.md`:
+
+````text
+# Identical
+
+```epher
+x = 1
+```
+
+## Later
+
+```epher
+x = 1
+```
+````
+
+- [ ] Both fences show `= 1`.
+- [ ] Edit the second fence to `x = 2` and save: only the second fence
+      changes. A re-rendered section must not steal the first fence's
+      values, and a fence must not move in the note.
+- [ ] Undo the edit: both fences show `= 1` again.
+
+## 16. Uninstall leaves the notes untouched
 
 - [ ] In source mode, copy the text of `basics.md` before uninstalling.
 - [ ] Disable and uninstall **epher** (Settings > Community plugins).

@@ -14,19 +14,24 @@ import {
 } from "obsidian";
 import type { App, MarkdownPostProcessorContext } from "obsidian";
 import grammar from "../vendor/epher.prism.js";
+import { capMessage } from "./caps";
 import { createEngine, type AnalysisPayload, type Engine } from "./engine";
 import { decodeBase64Gzip } from "./inline";
-import { capBreach, capMessage, scanFences } from "./fences";
-import { matchFence } from "./match";
-import { renderBlock, type BlockMessage } from "./render";
+import { matchFence, matchFenceByLine, type FenceMatch } from "./match";
+import { renderBlock, type BlockMessage, type FenceEntry } from "./render";
 import { wasmBase64 } from "virtual:engine-inline";
 
 /** How long a note waits after a modification before it is re-analyzed:
  *  the same 200 ms the language server debounces with. */
 const DEBOUNCE_MS = 200;
 
-/** The line a trap leaves in every epher block of the note it broke. */
-const TRAP_MESSAGE = "Evaluation failed; it retries when you edit the note";
+/** The line a trap leaves in the note it broke. It shows once, above the
+ *  note's first epher fence: a wasm trap carries no fence location, so the
+ *  plugin cannot say which fence caused it. */
+const TRAP_MESSAGE: BlockMessage = {
+  text: "Evaluation failed; it retries when you edit the note",
+  severity: "error",
+};
 
 /** The one setting the plugin has, and its default. */
 export interface EpherSettings {
@@ -40,6 +45,11 @@ const DEFAULT_SETTINGS: EpherSettings = { autoEvaluate: true };
 interface BlockRecord {
   el: HTMLElement;
   source: string;
+  /** The section's first line, or `null` when Obsidian gave no section.
+   *  The fence's content starts one line later. */
+  sectionStart: number | null;
+  /** The row-id prefix, unique to this fence in this vault session. */
+  idPrefix: string;
 }
 
 /** Everything the plugin remembers about one note path. */
@@ -50,9 +60,9 @@ interface NoteState {
   /** The pending modify debounce, or `null`. */
   timer: number | null;
   /** Whether a read and analysis is under way. */
-  busy: boolean;
-  /** Whether a request arrived while busy and must run again. */
-  again: boolean;
+  running: boolean;
+  /** Whether a request arrived while running and must run once more. */
+  rerun: boolean;
 }
 
 /** The parts of Prism this plugin uses. `loadPrism()` returns the real
@@ -66,9 +76,10 @@ export default class EpherPlugin extends Plugin {
   override settings: EpherSettings = { ...DEFAULT_SETTINGS };
 
   private engine: Engine | null = null;
-  private enginePromise: Promise<Engine> | null = null;
   private prism: PrismLike | null = null;
   private readonly notes = new Map<string, NoteState>();
+  /** The serial behind each fence's row ids, unique within the session. */
+  private blockSerial = 0;
 
   override async onload(): Promise<void> {
     const stored = (await this.loadData()) as Partial<EpherSettings> | null;
@@ -94,26 +105,14 @@ export default class EpherPlugin extends Plugin {
     }
     this.notes.clear();
     this.engine = null;
-    this.enginePromise = null;
   }
 
-  /** The loaded engine, or `null` before the first analysis. */
-  getEngine(): Engine | null {
+  /** Decode the inlined wasm and create the engine on first use.
+   *  fflate's gunzip is synchronous, so the engine is ready in one step
+   *  and a trap is replaced by the next call. */
+  ensureEngine(): Engine {
+    if (!this.engine) this.engine = createEngine(decodeBase64Gzip(wasmBase64));
     return this.engine;
-  }
-
-  /** Decode the inlined wasm and create the engine on first use. */
-  async ensureEngine(): Promise<Engine> {
-    if (this.engine) return this.engine;
-    if (!this.enginePromise) {
-      this.enginePromise = (async () => createEngine(await decodeBase64Gzip(wasmBase64)))();
-    }
-    try {
-      this.engine = await this.enginePromise;
-      return this.engine;
-    } finally {
-      this.enginePromise = null;
-    }
   }
 
   /** The shared Prism grammar, or an escape-only fallback. A fence's
@@ -134,21 +133,27 @@ export default class EpherPlugin extends Plugin {
     );
     if (codes.length === 0) return;
 
+    // The section's first line, taken before the block is replaced. The
+    // fence's content starts one line later; the payload's `startLine`
+    // uses that same line, so two identical fences stay distinct.
+    const sectionStart = ctx.getSectionInfo(el)?.lineStart ?? null;
     const state = this.stateFor(ctx.sourcePath);
     for (const code of codes) {
       const source = code.textContent ?? "";
+      const idPrefix = `epher-block-${(this.blockSerial += 1)}`;
       const block = renderBlock({
         source,
         entry: null,
         doc: code.ownerDocument,
         highlight: this.highlight,
         message: null,
+        idPrefix,
       });
       // Replace the whole fenced block, so the grid is its only
       // rendering and Obsidian's own code styling does not frame it.
       const holder = code.parentElement?.tagName === "PRE" ? code.parentElement : code;
       holder.replaceWith(block);
-      state.blocks.push({ el: block, source });
+      state.blocks.push({ el: block, source, sectionStart, idPrefix });
     }
 
     if (this.settings.autoEvaluate) await this.refresh(ctx.sourcePath);
@@ -158,7 +163,7 @@ export default class EpherPlugin extends Plugin {
   private stateFor(path: string): NoteState {
     let state = this.notes.get(path);
     if (!state) {
-      state = { blocks: [], cache: null, timer: null, busy: false, again: false };
+      state = { blocks: [], cache: null, timer: null, running: false, rerun: false };
       this.notes.set(path, state);
     }
     return state;
@@ -170,20 +175,20 @@ export default class EpherPlugin extends Plugin {
   private async refresh(path: string): Promise<void> {
     const state = this.notes.get(path);
     if (!state) return;
-    if (state.busy) {
-      state.again = true;
+    if (state.running) {
+      state.rerun = true;
       return;
     }
-    state.busy = true;
+    state.running = true;
     try {
       if (!this.settings.autoEvaluate) {
-        this.renderBlocks(state, null, null);
+        this.renderBlocks(state, null);
         return;
       }
 
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) {
-        this.renderBlocks(state, null, null);
+        this.renderBlocks(state, null);
         return;
       }
 
@@ -192,77 +197,108 @@ export default class EpherPlugin extends Plugin {
         text = await this.app.vault.cachedRead(file);
       } catch {
         // The note could not be read: show the source alone.
-        this.renderBlocks(state, null, null);
+        this.renderBlocks(state, null);
         return;
       }
 
       if (!this.settings.autoEvaluate) {
         // The switch went off while the note was being read.
-        this.renderBlocks(state, null, null);
-        return;
-      }
-
-      const breach = capBreach(scanFences(text));
-      if (breach) {
-        // Over a cap nothing is analyzed: every block shows its source
-        // and the message naming the cap.
-        this.renderBlocks(state, null, { text: capMessage(breach), severity: "notice" });
+        this.renderBlocks(state, null);
         return;
       }
 
       if (state.cache?.text === text) {
-        this.renderBlocks(state, state.cache.payload, null);
+        this.renderBlocks(state, state.cache.payload);
         return;
       }
 
       try {
-        const engine = await this.ensureEngine();
-        if (this.engine !== engine) {
-          // A trap in another note replaced the engine while this note
-          // was waiting; go again with the fresh one.
-          state.again = true;
-          return;
-        }
-        const payload = engine.analyze(text);
+        // The engine gates the caps itself: a note over either one
+        // answers with `capped` and was never evaluated.
+        const payload = this.ensureEngine().analyze(text);
         state.cache = { text, payload };
-        this.renderBlocks(state, payload, null);
+        this.renderBlocks(state, payload);
       } catch {
         // A wasm trap: discard this note's state and the engine, leave a
-        // single error line in this note's blocks, and try again when
-        // the note is next edited. Other notes keep working.
+        // single error line in this note, and try again when the note is
+        // next edited. Other notes keep working.
         this.recover(state);
       }
     } finally {
-      state.busy = false;
-      if (state.again) {
-        state.again = false;
+      state.running = false;
+      if (state.rerun) {
+        state.rerun = false;
         void this.refresh(path);
       }
     }
   }
 
+  /** The payload entry for one registered block. A section's line range
+   *  is exact, even for two byte-identical fences; the content matcher
+   *  is the fallback for a block Obsidian could not locate. */
+  private matchEntry(
+    entries: readonly FenceEntry[],
+    record: BlockRecord,
+    used: ReadonlySet<number>,
+  ): FenceMatch<FenceEntry> | null {
+    if (record.sectionStart !== null) {
+      return matchFenceByLine(entries, record.sectionStart + 1, used);
+    }
+    return matchFence(entries, record.source, used);
+  }
+
+  /** The connected block whose fence starts first in the note, for a
+   *  message that has no fence of its own (a wasm trap). */
+  private firstRecord(state: NoteState): BlockRecord | null {
+    let first: BlockRecord | null = null;
+    for (const record of state.blocks) {
+      if (!record.el.isConnected) continue;
+      const line = record.sectionStart ?? Number.MAX_SAFE_INTEGER;
+      const firstLine = first?.sectionStart ?? Number.MAX_SAFE_INTEGER;
+      if (first === null || line < firstLine) first = record;
+    }
+    return first;
+  }
+
   /** Rebuild every live block of one note, in registry order. Blocks
-   *  Obsidian has already removed are dropped. */
+   *  Obsidian has already removed are dropped. A capped payload's line
+   *  shows on every fence; a trap's one line shows only on the note's
+   *  first fence, because a wasm trap carries no fence location. */
   private renderBlocks(
     state: NoteState,
     payload: AnalysisPayload | null,
-    message: BlockMessage | null,
+    message: BlockMessage | null = null,
+    messageOnce = false,
   ): void {
     const entries = payload?.fences ?? [];
+    const capped = payload?.capped;
+    const cappedMessage = capped ? capMessage(capped) : "";
+    const onceTarget = messageOnce ? this.firstRecord(state) : null;
     const used = new Set<number>();
     const kept: BlockRecord[] = [];
 
     for (const record of state.blocks) {
       if (!record.el.isConnected) continue;
-      const match = matchFence(entries, record.source, used);
+
+      // A capped payload holds no evaluation, so its entries carry no
+      // values to place: every fence shows its source and the cap line.
+      const match = capped ? null : this.matchEntry(entries, record, used);
       if (match) used.add(match.index);
+
+      let line: BlockMessage | null = null;
+      if (capped) {
+        if (cappedMessage) line = { text: cappedMessage, severity: "notice" };
+      } else if (message && (!messageOnce || record === onceTarget)) {
+        line = message;
+      }
 
       const block = renderBlock({
         source: record.source,
         entry: match?.entry ?? null,
         doc: record.el.ownerDocument,
         highlight: this.highlight,
-        message,
+        message: line,
+        idPrefix: record.idPrefix,
       });
       record.el.replaceWith(block);
       record.el = block;
@@ -272,12 +308,11 @@ export default class EpherPlugin extends Plugin {
   }
 
   /** Drop the failed note's cache and the engine instance, and show the
-   *  one-line failure in each of its blocks. */
+   *  one-line failure above the note's first fence. */
   private recover(state: NoteState): void {
     state.cache = null;
     this.engine = null;
-    this.enginePromise = null;
-    this.renderBlocks(state, null, { text: TRAP_MESSAGE, severity: "error" });
+    this.renderBlocks(state, null, TRAP_MESSAGE, true);
   }
 
   /** A markdown file changed: re-read and re-analyze its note after the
@@ -308,7 +343,7 @@ export default class EpherPlugin extends Plugin {
         state.timer = null;
       }
       if (!autoEvaluate) {
-        this.renderBlocks(state, null, null);
+        this.renderBlocks(state, null);
       } else {
         state.cache = null;
         void this.refresh(path);
@@ -333,7 +368,7 @@ class EpherSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Automatic evaluation")
       .setDesc(
-        "Evaluate epher blocks when a note renders. Turn this off to show each block's source only until you turn it back on.",
+        "Evaluate epher fences when a note renders. Turn this off to show each fence's source only until you turn it back on.",
       )
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.autoEvaluate).onChange(async (value) => {

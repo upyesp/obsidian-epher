@@ -8,6 +8,7 @@
 import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fail, isFile } from "./cli.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DIST = join(ROOT, "dist");
@@ -15,19 +16,8 @@ const DIST = join(ROOT, "dist");
 /** The complete set of files an Obsidian plugin ships. */
 const FILES = ["main.js", "manifest.json", "styles.css"];
 
-function fail(message) {
-  console.error(`package: ${message}`);
-  process.exit(1);
-}
-
 for (const name of FILES) {
-  let present = false;
-  try {
-    present = statSync(join(ROOT, name)).isFile();
-  } catch {
-    present = false;
-  }
-  if (!present) fail(`${name} is missing; run pnpm build first`);
+  if (!isFile(join(ROOT, name))) fail("package", `${name} is missing; run pnpm build first`);
 }
 
 rmSync(DIST, { recursive: true, force: true });
@@ -37,7 +27,7 @@ for (const name of FILES) copyFileSync(join(ROOT, name), join(DIST, name));
 const listing = readdirSync(DIST).sort();
 const expected = [...FILES].sort();
 if (listing.length !== expected.length || listing.some((name, index) => name !== expected[index])) {
-  fail(`dist must hold exactly ${FILES.join(", ")}, found ${listing.join(", ")}`);
+  fail("package", `dist must hold exactly ${FILES.join(", ")}, found ${listing.join(", ")}`);
 }
 
 const sizes = FILES.map((name) => `${name} ${statSync(join(DIST, name)).size} bytes`);

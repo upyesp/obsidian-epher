@@ -13,13 +13,14 @@
 // the glue's async loader is deliberately left out of the factory.
 
 import { createGlue } from "virtual:epher-glue";
+import type { CappedPayload } from "./caps.js";
 import type { FenceEntry } from "./render.js";
 
-/** One fence's values, diagnostics and graphs. The shape is the engine's
- *  contract, documented in the epher repository's crates/hosted/src/lib.rs. */
-
-/** The payload the engine returns for one note. */
+/** The payload the engine returns for one note. `capped` is present only
+ *  when a cap refused the note, in which case nothing was evaluated and
+ *  every fence holds its source with empty results. */
 export interface AnalysisPayload {
+  capped?: CappedPayload;
   fences: FenceEntry[];
 }
 

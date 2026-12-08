@@ -12,82 +12,17 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { fail as failCli, isFile } from "./cli.mjs";
 import { glueFactorySource } from "./glue-factory.mjs";
+import { validateManifest } from "./manifest.mjs";
 import { checkVendor, readJson } from "./vendor-lib.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = join(ROOT, "main.js");
 const MIN_MAIN_JS = 1_000_000;
-const MAX_DESCRIPTION = 250;
-const SEMVER = /^\d+\.\d+\.\d+$/;
 
 function fail(message) {
-  console.error(`build: ${message}`);
-  process.exit(1);
-}
-
-/** Every rule the community directory applies to the manifest that the
- *  build can check without a network. */
-function validateManifest(plugin, manifest, versions) {
-  const errors = [];
-  const required = ["id", "name", "version", "minAppVersion", "description", "author"];
-  for (const key of required) {
-    if (typeof manifest[key] !== "string" || manifest[key].trim() === "") {
-      errors.push(`manifest.json: ${key} must be a non-empty string`);
-    }
-  }
-  if (typeof manifest.isDesktopOnly !== "boolean") {
-    errors.push("manifest.json: isDesktopOnly must be a boolean");
-  }
-  if (typeof manifest.id === "string" && !/^[a-z0-9-]+$/.test(manifest.id)) {
-    errors.push("manifest.json: id must be lowercase letters, digits and dashes");
-  }
-  if (typeof manifest.id === "string" && /obsidian/i.test(manifest.id)) {
-    errors.push("manifest.json: id must not contain \"obsidian\"");
-  }
-  if (typeof manifest.name === "string" && /obsidian/i.test(manifest.name)) {
-    errors.push("manifest.json: name must not contain \"Obsidian\"");
-  }
-  if (typeof manifest.version === "string" && !SEMVER.test(manifest.version)) {
-    errors.push("manifest.json: version must be x.y.z");
-  }
-  if (typeof manifest.minAppVersion === "string" && !SEMVER.test(manifest.minAppVersion)) {
-    errors.push("manifest.json: minAppVersion must be x.y.z");
-  }
-  if (manifest.version !== plugin.version) {
-    errors.push(
-      `manifest.json: version ${manifest.version} must equal package.json's ${plugin.version}`,
-    );
-  }
-  if (typeof manifest.description === "string") {
-    if (manifest.description.length > MAX_DESCRIPTION) {
-      errors.push(`manifest.json: description is ${manifest.description.length} characters, the limit is ${MAX_DESCRIPTION}`);
-    }
-    if (!manifest.description.endsWith(".")) {
-      errors.push("manifest.json: description must end with a period");
-    }
-    if (/obsidian/i.test(manifest.description)) {
-      errors.push("manifest.json: description must not contain \"Obsidian\"");
-    }
-    if (manifest.description.includes("\u2014")) {
-      errors.push("manifest.json: description must not contain an em dash");
-    }
-  }
-  if (typeof manifest.authorUrl === "string") {
-    try {
-      new URL(manifest.authorUrl);
-    } catch {
-      errors.push("manifest.json: authorUrl must be a URL");
-    }
-  }
-  if (!(manifest.version in versions)) {
-    errors.push(`versions.json: no entry for ${manifest.version}`);
-  } else if (versions[manifest.version] !== manifest.minAppVersion) {
-    errors.push(
-      `versions.json: ${manifest.version} maps to ${versions[manifest.version]}, manifest minAppVersion is ${manifest.minAppVersion}`,
-    );
-  }
-  return errors;
+  failCli("build", message);
 }
 
 const plugin = readJson(join(ROOT, "package.json"));
@@ -169,13 +104,7 @@ if (!bundle.includes("WebAssembly")) {
   fail("main.js never touches WebAssembly; the engine did not reach the bundle");
 }
 for (const name of ["manifest.json", "styles.css"]) {
-  let present = false;
-  try {
-    present = statSync(join(ROOT, name)).isFile();
-  } catch {
-    present = false;
-  }
-  if (!present) fail(`${name} must ship beside main.js`);
+  if (!isFile(join(ROOT, name))) fail(`${name} must ship beside main.js`);
 }
 
 // Smoke the artifact the way Obsidian will load it: main.js as CommonJS,
