@@ -128,3 +128,56 @@ describe("matchFenceByLine", () => {
     expect(matchFenceByLine([], 4)).toBeNull();
   });
 });
+
+describe("matchFenceByLine with the rendered source", () => {
+  it("refuses a line match whose content differs", () => {
+    const entries = [located("x = 1", 4, "first"), located("y = 2", 10, "second")];
+
+    expect(matchFenceByLine(entries, 4, undefined, "y = 2")).toBeNull();
+  });
+
+  it("accepts a line match whose content agrees", () => {
+    const entries = [located("x = 1", 4, "first"), located("y = 2", 10, "second")];
+
+    expect(matchFenceByLine(entries, 4, undefined, "x = 1")?.entry.label).toBe("first");
+    expect(matchFenceByLine(entries, 10, undefined, "y = 2")?.entry.label).toBe("second");
+  });
+
+  it("accepts the normalisation forms the content matcher accepts", () => {
+    const entries = [located("x = 1\r\ny = 2  ", 4)];
+
+    for (const source of ["x = 1\ny = 2", "x = 1\ny = 2\n", "x = 1\r\ny = 2"]) {
+      expect(matchFenceByLine(entries, 4, undefined, source)?.index).toBe(0);
+    }
+  });
+
+  it("accepts a fence Obsidian de-indented by its opening fence's indent", () => {
+    const entries = [located("   x = 1\n   y = x + 1", 4)];
+
+    expect(matchFenceByLine(entries, 4, undefined, "x = 1\ny = x + 1")?.index).toBe(0);
+  });
+
+  it("keeps identical fences at different lines on their own entries", () => {
+    const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
+
+    expect(matchFenceByLine(entries, 10, undefined, "x = 1")?.entry.label).toBe("second");
+    expect(matchFenceByLine(entries, 4, undefined, "x = 1")?.entry.label).toBe("first");
+  });
+
+  it("skips an entry the caller already used", () => {
+    const entries = [located("x = 1", 4), located("x = 1", 10)];
+
+    expect(matchFenceByLine(entries, 4, new Set([0]), "x = 1")).toBeNull();
+    expect(matchFenceByLine(entries, 10, new Set([0]), "x = 1")?.index).toBe(1);
+  });
+
+  it("leaves a mismatched line to the content matcher", () => {
+    // A callout's section can cover several blocks, so its line start can
+    // point at another fence's entry; the refusal must let `matchFence`
+    // pair the rendered source with the entry that analyzed it.
+    const entries = [located("x = 1", 4, "first"), located("y = 2", 18, "second")];
+
+    expect(matchFenceByLine(entries, 4, undefined, "y = 2")).toBeNull();
+    expect(matchFence(entries, "y = 2")?.entry.label).toBe("second");
+  });
+});
