@@ -125,7 +125,9 @@ agrees with the rendered source, and otherwise falls back to matching
 the fence's content. A section range can cover more than one block, so
 the content check keeps a line start from pairing a fence with a
 different fence's entry. Callout and blockquote fences are skipped
-before matching, because the engine projects only top-level fences.
+before matching, because the engine projects only top-level fences. A
+mode switch can leave the old rendering connected but hidden in the same
+pane; only the visible record for a fence competes for its entry.
 
 ## Engine pin
 
