@@ -12,7 +12,7 @@ import {
   TFile,
   loadPrism,
 } from "obsidian";
-import type { App, MarkdownPostProcessorContext } from "obsidian";
+import type { App, MarkdownPostProcessorContext, MarkdownView } from "obsidian";
 import grammar from "../vendor/epher.prism.js";
 import { capMessage } from "./caps";
 import { createEngine, type AnalysisPayload, type Engine } from "./engine";
@@ -44,6 +44,8 @@ const DEFAULT_SETTINGS: EpherSettings = { autoEvaluate: true };
 /** One rendered epher block and the source it was rendered from. */
 interface BlockRecord {
   el: HTMLElement;
+  /** The note path this block belongs to. */
+  path: string;
   source: string;
   /** The section's first line, or `null` when Obsidian gave no section.
    *  The fence's content starts one line later. */
@@ -161,9 +163,88 @@ export default class EpherPlugin extends Plugin {
     // holding a second grid.
     el.empty();
     el.append(block);
-    state.blocks.push({ el: block, source, sectionStart, idPrefix });
+    state.blocks.push({ el: block, path: ctx.sourcePath, source, sectionStart, idPrefix });
+    this.wireEdit(block, ctx.sourcePath, source, sectionStart);
 
     if (this.settings.autoEvaluate) await this.refresh(ctx.sourcePath);
+  }
+
+  /** Obsidian focuses a rendered code block's wrapper on mousedown but
+   *  does not put the cursor back into the fence, so a code block
+   *  processor has to supply click-to-edit itself. The expand button's
+   *  own click must keep working (#366 adds its propagation guard).
+   *  Every render calls this: `renderBlocks` replaces the source-only
+   *  block with a fresh one, and a listener left on the old node would
+   *  never fire. */
+  private wireEdit(
+    block: HTMLElement,
+    path: string,
+    source: string,
+    sectionStart: number | null,
+  ): void {
+    block.addEventListener("mousedown", (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest("button.epher-expand")) return;
+      const inCallout = block.closest(".callout") !== null;
+      if (this.editBlock(path, source, sectionStart, inCallout)) event.preventDefault();
+    });
+  }
+
+  /** Put the cursor at the fence's first content line, so Live Preview
+   *  swaps the grid back to its source. Returns false when the note has
+   *  no source-mode view (Reading view), where a click is not an edit. */
+  private editBlock(
+    path: string,
+    source: string,
+    sectionStart: number | null,
+    inCallout: boolean,
+  ): boolean {
+    const view = this.markdownViewFor(path);
+    if (!view) return false;
+    const line =
+      sectionStart === null
+        ? this.sourceLine(view.editor.getValue(), source, inCallout)
+        : sectionStart + 1;
+    if (line === null) return false;
+    const at = { line, ch: 0 };
+    view.editor.setCursor(at);
+    view.editor.scrollIntoView({ from: at, to: at }, true);
+    view.editor.focus();
+    return true;
+  }
+
+  /** The active source-mode view for a path, then any source-mode leaf
+   *  for it. Live Preview and source mode both report `source`; Reading
+   *  view reports `preview` and has no editor to move. */
+  private markdownViewFor(path: string): MarkdownView | null {
+    const active = this.app.workspace.activeLeaf?.view as MarkdownView | undefined;
+    if (active?.file?.path === path && active.getMode() === "source" && active.editor) {
+      return active;
+    }
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view as MarkdownView;
+      if (view.file?.path === path && view.getMode() === "source" && view.editor) return view;
+    }
+    return null;
+  }
+
+  /** The 0-based line where `source` starts in `text`, for the callout
+   *  case where Obsidian gives no section. Callout fences carry the
+   *  blockquote marker in the editor text but not in the rendered
+   *  source, so each line is compared after its quote markers are
+   *  removed; a quoted block must still start on a quoted line. */
+  private sourceLine(text: string, source: string, quotedOnly: boolean): number | null {
+    const wanted = source.split(/\r?\n/);
+    const lines = text.split(/\r?\n/);
+    const same = (line: string, expected: string): boolean => {
+      if (quotedOnly && !line.trimStart().startsWith(">")) return false;
+      const content = line.replace(/^\s*(?:>\s?)+/, "").trimEnd();
+      return content === expected.trimEnd();
+    };
+    for (let start = 0; start + wanted.length <= lines.length; start += 1) {
+      if (wanted.every((line, offset) => same(lines[start + offset] ?? "", line))) return start;
+    }
+    return null;
   }
 
   /** The state for one path, created on first use. */
@@ -309,6 +390,7 @@ export default class EpherPlugin extends Plugin {
       });
       record.el.replaceWith(block);
       record.el = block;
+      this.wireEdit(block, record.path, record.source, record.sectionStart);
       kept.push(record);
     }
     state.blocks = kept;
