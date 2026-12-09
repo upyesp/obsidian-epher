@@ -1,5 +1,5 @@
 // The Obsidian adapter (ADR-0100): load the settings and the shared Prism
-// grammar, register the markdown post processor and the vault listener,
+// grammar, register the epher code block processor and the vault listener,
 // and own the per-note registry that makes one note's fences render from
 // one analysis. Everything below this file is pure and tested in jsdom;
 // this file is the thin part that needs a real vault.
@@ -92,9 +92,15 @@ export default class EpherPlugin extends Plugin {
     prism.languages.epher = grammar;
     this.prism = prism;
 
-    // The engine is decoded and instantiated on the first note that
-    // renders, not here: a vault with no epher fences never pays for it.
-    this.registerMarkdownPostProcessor((el, ctx) => this.process(el, ctx));
+    // Obsidian calls a code block processor in Reading view and in Live
+    // Preview; there it shows the block while the cursor is outside the
+    // fence and its own source while the cursor is inside, so one handler
+    // serves both surfaces. The engine is decoded and instantiated on the
+    // first note that renders, not here: a vault with no epher fences
+    // never pays for it.
+    this.registerMarkdownCodeBlockProcessor("epher", (source, el, ctx) =>
+      this.process(source, el, ctx),
+    );
     this.addSettingTab(new EpherSettingTab(this.app, this));
     this.registerEvent(this.app.vault.on("modify", (file) => this.onModify(file)));
   }
@@ -123,38 +129,39 @@ export default class EpherPlugin extends Plugin {
   };
 
   /**
-   * The markdown post processor: replace each `code.language-epher` in
-   * this section with a source-only grid, register it, then read the
-   * note and render its values. Every other fence is left alone.
+   * The code block processor: render this fence's source as a source-only
+   * grid inside the container Obsidian owns, register it, then read the
+   * note and render its values. Obsidian calls it in both Reading view
+   * and Live Preview, and swaps its rendered block for the fence's source
+   * while the cursor is inside.
    */
-  private async process(el: HTMLElement, ctx: MarkdownPostProcessorContext): Promise<void> {
-    const codes = [...el.querySelectorAll<HTMLElement>("code.language-epher")].filter(
-      (code) => code.closest(".epher-block") === null,
-    );
-    if (codes.length === 0) return;
-
-    // The section's first line, taken before the block is replaced. The
+  private async process(
+    source: string,
+    el: HTMLElement,
+    ctx: MarkdownPostProcessorContext,
+  ): Promise<void> {
+    // The section's first line, taken before the container is cleared. The
     // fence's content starts one line later; the payload's `startLine`
-    // uses that same line, so two identical fences stay distinct.
+    // uses that same line, so two identical fences stay distinct. Live
+    // Preview gives no section inside a callout, so the record keeps
+    // `null` and the content matcher pairs the fence by its source.
     const sectionStart = ctx.getSectionInfo(el)?.lineStart ?? null;
     const state = this.stateFor(ctx.sourcePath);
-    for (const code of codes) {
-      const source = code.textContent ?? "";
-      const idPrefix = `epher-block-${(this.blockSerial += 1)}`;
-      const block = renderBlock({
-        source,
-        entry: null,
-        doc: code.ownerDocument,
-        highlight: this.highlight,
-        message: null,
-        idPrefix,
-      });
-      // Replace the whole fenced block, so the grid is its only
-      // rendering and Obsidian's own code styling does not frame it.
-      const holder = code.parentElement?.tagName === "PRE" ? code.parentElement : code;
-      holder.replaceWith(block);
-      state.blocks.push({ el: block, source, sectionStart, idPrefix });
-    }
+    const idPrefix = `epher-block-${(this.blockSerial += 1)}`;
+    const block = renderBlock({
+      source,
+      entry: null,
+      doc: el.ownerDocument,
+      highlight: this.highlight,
+      message: null,
+      idPrefix,
+    });
+    // Obsidian owns the container and its widget lifecycle; only its
+    // contents are replaced. Clearing first keeps a reused container from
+    // holding a second grid.
+    el.empty();
+    el.append(block);
+    state.blocks.push({ el: block, source, sectionStart, idPrefix });
 
     if (this.settings.autoEvaluate) await this.refresh(ctx.sourcePath);
   }
