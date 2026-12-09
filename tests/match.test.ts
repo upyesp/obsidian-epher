@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchFence, matchFenceByLine } from "../src/match";
+import { matchFence, matchFenceByLine, matchPaneEntries } from "../src/match";
 
 interface Entry {
   content: string;
@@ -103,8 +103,8 @@ describe("matchFenceByLine", () => {
   it("picks the identical fence whose content starts on its own line", () => {
     const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
 
-    expect(matchFenceByLine(entries, 4)?.entry.label).toBe("first");
-    expect(matchFenceByLine(entries, 10)?.entry.label).toBe("second");
+    expect(matchFenceByLine(entries, 4, "x = 1")?.entry.label).toBe("first");
+    expect(matchFenceByLine(entries, 10, "x = 1")?.entry.label).toBe("second");
   });
 
   it("does not depend on registration order", () => {
@@ -112,20 +112,20 @@ describe("matchFenceByLine", () => {
 
     // A re-rendered section may register after its sibling; matching the
     // later fence first must still leave the earlier one its own entry.
-    expect(matchFenceByLine(entries, 10)?.index).toBe(1);
-    expect(matchFenceByLine(entries, 4)?.index).toBe(0);
+    expect(matchFenceByLine(entries, 10, "x = 1")?.index).toBe(1);
+    expect(matchFenceByLine(entries, 4, "x = 1")?.index).toBe(0);
   });
 
   it("skips an entry the caller already used", () => {
     const entries = [located("x = 1", 4), located("x = 1", 10)];
 
-    expect(matchFenceByLine(entries, 4, new Set([0]))).toBeNull();
-    expect(matchFenceByLine(entries, 10, new Set([0]))?.index).toBe(1);
+    expect(matchFenceByLine(entries, 4, "x = 1", new Set([0]))).toBeNull();
+    expect(matchFenceByLine(entries, 10, "x = 1", new Set([0]))?.index).toBe(1);
   });
 
   it("returns null when no entry starts on that line", () => {
-    expect(matchFenceByLine([located("x = 1", 4)], 5)).toBeNull();
-    expect(matchFenceByLine([], 4)).toBeNull();
+    expect(matchFenceByLine([located("x = 1", 4)], 5, "x = 1")).toBeNull();
+    expect(matchFenceByLine([], 4, "x = 1")).toBeNull();
   });
 });
 
@@ -133,42 +133,42 @@ describe("matchFenceByLine with the rendered source", () => {
   it("refuses a line match whose content differs", () => {
     const entries = [located("x = 1", 4, "first"), located("y = 2", 10, "second")];
 
-    expect(matchFenceByLine(entries, 4, undefined, "y = 2")).toBeNull();
+    expect(matchFenceByLine(entries, 4, "y = 2")).toBeNull();
   });
 
   it("accepts a line match whose content agrees", () => {
     const entries = [located("x = 1", 4, "first"), located("y = 2", 10, "second")];
 
-    expect(matchFenceByLine(entries, 4, undefined, "x = 1")?.entry.label).toBe("first");
-    expect(matchFenceByLine(entries, 10, undefined, "y = 2")?.entry.label).toBe("second");
+    expect(matchFenceByLine(entries, 4, "x = 1")?.entry.label).toBe("first");
+    expect(matchFenceByLine(entries, 10, "y = 2")?.entry.label).toBe("second");
   });
 
   it("accepts the normalisation forms the content matcher accepts", () => {
     const entries = [located("x = 1\r\ny = 2  ", 4)];
 
     for (const source of ["x = 1\ny = 2", "x = 1\ny = 2\n", "x = 1\r\ny = 2"]) {
-      expect(matchFenceByLine(entries, 4, undefined, source)?.index).toBe(0);
+      expect(matchFenceByLine(entries, 4, source)?.index).toBe(0);
     }
   });
 
   it("accepts a fence Obsidian de-indented by its opening fence's indent", () => {
     const entries = [located("   x = 1\n   y = x + 1", 4)];
 
-    expect(matchFenceByLine(entries, 4, undefined, "x = 1\ny = x + 1")?.index).toBe(0);
+    expect(matchFenceByLine(entries, 4, "x = 1\ny = x + 1")?.index).toBe(0);
   });
 
   it("keeps identical fences at different lines on their own entries", () => {
     const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
 
-    expect(matchFenceByLine(entries, 10, undefined, "x = 1")?.entry.label).toBe("second");
-    expect(matchFenceByLine(entries, 4, undefined, "x = 1")?.entry.label).toBe("first");
+    expect(matchFenceByLine(entries, 10, "x = 1")?.entry.label).toBe("second");
+    expect(matchFenceByLine(entries, 4, "x = 1")?.entry.label).toBe("first");
   });
 
   it("skips an entry the caller already used", () => {
     const entries = [located("x = 1", 4), located("x = 1", 10)];
 
-    expect(matchFenceByLine(entries, 4, new Set([0]), "x = 1")).toBeNull();
-    expect(matchFenceByLine(entries, 10, new Set([0]), "x = 1")?.index).toBe(1);
+    expect(matchFenceByLine(entries, 4, "x = 1", new Set([0]))).toBeNull();
+    expect(matchFenceByLine(entries, 10, "x = 1", new Set([0]))?.index).toBe(1);
   });
 
   it("leaves a mismatched line to the content matcher", () => {
@@ -177,7 +177,71 @@ describe("matchFenceByLine with the rendered source", () => {
     // pair the rendered source with the entry that analyzed it.
     const entries = [located("x = 1", 4, "first"), located("y = 2", 18, "second")];
 
-    expect(matchFenceByLine(entries, 4, undefined, "y = 2")).toBeNull();
+    expect(matchFenceByLine(entries, 4, "y = 2")).toBeNull();
     expect(matchFence(entries, "y = 2")?.entry.label).toBe("second");
+  });
+});
+
+interface Rendered {
+  pane: string;
+  sectionStart: number | null;
+  source: string;
+}
+
+function fence(pane: string, sectionStart: number | null, source: string): Rendered {
+  return { pane, sectionStart, source };
+}
+
+describe("matchPaneEntries", () => {
+  it("gives each pane its own used-entry set", () => {
+    // The same note open in two panes renders every fence twice. Both
+    // panes must consume the payload from the start, or the second pane
+    // renders source-only.
+    const entries = [located("x = 1", 4, "first"), located("y = 2", 10, "second")];
+    const fences = [
+      fence("left", 3, "x = 1"),
+      fence("left", 9, "y = 2"),
+      fence("right", 3, "x = 1"),
+      fence("right", 9, "y = 2"),
+    ];
+
+    expect(matchPaneEntries(fences, entries).map((match) => match?.entry.label)).toEqual([
+      "first",
+      "second",
+      "first",
+      "second",
+    ]);
+  });
+
+  it("gives each pane its own used set when the content matcher is used", () => {
+    const entries = [located("x = 1", 4, "first"), located("x = 1", 10, "second")];
+    const fences = [
+      fence("left", null, "x = 1"),
+      fence("left", null, "x = 1"),
+      fence("right", null, "x = 1"),
+      fence("right", null, "x = 1"),
+    ];
+
+    expect(matchPaneEntries(fences, entries).map((match) => match?.entry.label)).toEqual([
+      "first",
+      "second",
+      "first",
+      "second",
+    ]);
+  });
+
+  it("falls back to the content matcher when the line match disagrees", () => {
+    const entries = [located("x = 1", 4, "first"), located("y = 2", 18, "second")];
+
+    expect(matchPaneEntries([fence("left", 3, "y = 2")], entries)[0]?.entry.label).toBe(
+      "second",
+    );
+  });
+
+  it("returns null for a fence with no entry left in its pane", () => {
+    const entries = [located("x = 1", 4)];
+    const fences = [fence("left", 3, "x = 1"), fence("left", 3, "x = 1")];
+
+    expect(matchPaneEntries(fences, entries).map((match) => match?.index ?? null)).toEqual([0, null]);
   });
 });

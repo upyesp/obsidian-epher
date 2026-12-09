@@ -17,7 +17,7 @@ import grammar from "../vendor/epher.prism.js";
 import { capMessage } from "./caps";
 import { createEngine, type AnalysisPayload, type Engine } from "./engine";
 import { decodeBase64Gzip } from "./inline";
-import { matchFence, matchFenceByLine, type FenceMatch } from "./match";
+import { matchPaneEntries } from "./match";
 import { renderBlock, type BlockMessage, type FenceEntry } from "./render";
 import { wasmBase64 } from "virtual:engine-inline";
 
@@ -228,6 +228,25 @@ export default class EpherPlugin extends Plugin {
     return null;
   }
 
+  /** The text the note's fences are analyzed from: the active
+   *  source-mode view's current editor text, then any source-mode leaf
+   *  for the path, then the vault's cached read. The editor's text keeps
+   *  an unsaved edit visible when a fence re-renders, and makes the
+   *  payload's `startLine` values refer to the text on screen. `null`
+   *  when the note has no source-mode view and cannot be read. */
+  private async noteText(path: string): Promise<string | null> {
+    const view = this.markdownViewFor(path);
+    if (view) return view.editor.getValue();
+
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return null;
+    try {
+      return await this.app.vault.cachedRead(file);
+    } catch {
+      return null;
+    }
+  }
+
   /** The 0-based line where `source` starts in `text`, for the callout
    *  case where Obsidian gives no section. Callout fences carry the
    *  blockquote marker in the editor text but not in the rendered
@@ -257,9 +276,10 @@ export default class EpherPlugin extends Plugin {
     return state;
   }
 
-  /** Read the note and render every registered block of it. Coalesces
-   *  the calls a note's sections make while the first read is in flight,
-   *  so ten fences cost one read and, on a text match, one analysis. */
+  /** Read the note's current text and render every registered block of
+   *  it. Coalesces the calls a note's sections make while the first read
+   *  is in flight, so ten fences cost one read and, on a text match, one
+   *  analysis. */
   private async refresh(path: string): Promise<void> {
     const state = this.notes.get(path);
     if (!state) return;
@@ -274,16 +294,8 @@ export default class EpherPlugin extends Plugin {
         return;
       }
 
-      const file = this.app.vault.getAbstractFileByPath(path);
-      if (!(file instanceof TFile)) {
-        this.renderBlocks(state, null);
-        return;
-      }
-
-      let text: string;
-      try {
-        text = await this.app.vault.cachedRead(file);
-      } catch {
+      const text = await this.noteText(path);
+      if (text === null) {
         // The note could not be read: show the source alone.
         this.renderBlocks(state, null);
         return;
@@ -321,18 +333,13 @@ export default class EpherPlugin extends Plugin {
     }
   }
 
-  /** The payload entry for one registered block. A section's line range
-   *  is exact, even for two byte-identical fences; the content matcher
-   *  is the fallback for a block Obsidian could not locate. */
-  private matchEntry(
-    entries: readonly FenceEntry[],
-    record: BlockRecord,
-    used: ReadonlySet<number>,
-  ): FenceMatch<FenceEntry> | null {
-    if (record.sectionStart !== null) {
-      return matchFenceByLine(entries, record.sectionStart + 1, used);
-    }
-    return matchFence(entries, record.source, used);
+  /** The rendered pane a block belongs to, keyed by its workspace leaf.
+   *  Two panes of one note are two DOM trees, so the leaf element is the
+   *  identity that gives each pane its own used-entry set. A block
+   *  outside any leaf shares one fallback pane, which keeps the
+   *  single-pane behaviour. */
+  private paneOf(el: HTMLElement): Element | string {
+    return el.closest(".workspace-leaf") ?? "no-pane";
   }
 
   /** The connected block whose fence starts first in the note, for a
@@ -349,9 +356,11 @@ export default class EpherPlugin extends Plugin {
   }
 
   /** Rebuild every live block of one note, in registry order. Blocks
-   *  Obsidian has already removed are dropped. A capped payload's line
-   *  shows on every fence; a trap's one line shows only on the note's
-   *  first fence, because a wasm trap carries no fence location. */
+   *  Obsidian has already removed are dropped. Matching is scoped per
+   *  pane, so the same note open twice consumes the payload in both. A
+   *  capped payload's line shows on every fence; a trap's one line shows
+   *  only on the note's first fence, because a wasm trap carries no
+   *  fence location. */
   private renderBlocks(
     state: NoteState,
     payload: AnalysisPayload | null,
@@ -362,16 +371,23 @@ export default class EpherPlugin extends Plugin {
     const capped = payload?.capped;
     const cappedMessage = capped ? capMessage(capped) : "";
     const onceTarget = messageOnce ? this.firstRecord(state) : null;
-    const used = new Set<number>();
+    const live = state.blocks.filter((record) => record.el.isConnected);
+    // A capped payload holds no evaluation, so its entries carry no
+    // values to place and nothing is matched.
+    const matches = capped
+      ? null
+      : matchPaneEntries(
+          live.map((record) => ({
+            pane: this.paneOf(record.el),
+            sectionStart: record.sectionStart,
+            source: record.source,
+          })),
+          entries,
+        );
     const kept: BlockRecord[] = [];
 
-    for (const record of state.blocks) {
-      if (!record.el.isConnected) continue;
-
-      // A capped payload holds no evaluation, so its entries carry no
-      // values to place: every fence shows its source and the cap line.
-      const match = capped ? null : this.matchEntry(entries, record, used);
-      if (match) used.add(match.index);
+    live.forEach((record, index) => {
+      const match = matches?.[index] ?? null;
 
       let line: BlockMessage | null = null;
       if (capped) {
@@ -392,7 +408,7 @@ export default class EpherPlugin extends Plugin {
       record.el = block;
       this.wireEdit(block, record.path, record.source, record.sectionStart);
       kept.push(record);
-    }
+    });
     state.blocks = kept;
   }
 
