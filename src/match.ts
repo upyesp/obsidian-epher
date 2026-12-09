@@ -1,12 +1,12 @@
 // Match a rendered fence to its entry in the engine's payload. The fence's
 // identity is its `startLine`, the payload's one absolute coordinate: the
-// post processor pairs it with the rendered section's own line number
+// code block processor pairs it with the rendered section's own line number
 // (`ctx.getSectionInfo(el)?.lineStart`, so the content starts one line
 // later). Two identical fences therefore keep their own entries without
 // depending on registration order.
 //
-// Obsidian does not always give a section for a post processor's element,
-// so the fence's own content stays as the fallback: the post processor
+// Obsidian does not always give a section for a code block processor's
+// element, so the fence's own content stays as the fallback: the processor
 // hands over the source Obsidian rendered and gets the entry that analyzed
 // the same text. Identical fences are told apart there by the caller's set
 // of used entries.
@@ -14,7 +14,7 @@
 // A line is only accepted when the entry's content agrees with the source
 // the caller rendered: a section's range can cover several blocks, so its
 // line start can otherwise pair a fence with another fence's entry. A
-// disagreement returns to the content matcher above.
+// disagreement falls through to the content matcher.
 
 /** What a payload entry must carry to be matched: its verbatim source. */
 export interface ContentEntry {
@@ -36,29 +36,77 @@ export interface FenceMatch<T extends ContentEntry> {
 /**
  * Find the payload entry whose first content line is `contentStart`, the
  * section's `lineStart + 1`, skipping entries the caller already used.
- * Returns `null` when no entry starts there, so the caller can fall back
- * to the content matcher.
+ * Returns `null` when no entry starts there or when the entry's content
+ * disagrees with `source`, so the caller can fall back to the content
+ * matcher.
  *
  * A line alone is not always enough: a section can cover several blocks,
- * so the same line start can pair with a different fence's entry. When
- * `source` is supplied, the line match also needs the entry's content to
- * agree with it under the matcher's normalisation. A disagreement returns
- * `null`, deliberately not the next entry, so the caller falls back to
- * `matchFence` and its used-entry set. `source` is optional: until the
- * adapter supplies it, the line alone decides.
+ * so the same line start can pair with a different fence's entry. The
+ * line match is therefore accepted only when the entry's content agrees
+ * with the source the caller rendered, under the matcher's
+ * normalisation. A disagreement returns `null`, deliberately not the
+ * next entry, so the caller falls back to `matchFence` and its
+ * used-entry set.
  */
 export function matchFenceByLine<T extends LocatedEntry>(
   entries: readonly T[],
   contentStart: number,
+  source: string,
   used: ReadonlySet<number> = new Set(),
-  source?: string,
 ): FenceMatch<T> | null {
   for (const [index, entry] of entries.entries()) {
     if (used.has(index) || entry.startLine !== contentStart) continue;
-    if (source !== undefined && !contentAgrees(entry.content, source)) return null;
+    if (!contentAgrees(entry.content, source)) return null;
     return { entry, index };
   }
   return null;
+}
+
+/** One fence as the adapter rendered it: the pane it belongs to, the
+ *  section Obsidian reported and the source it handed the processor. */
+export interface RenderedFence {
+  /** An opaque pane identity. Fences sharing it share one used-entry
+   *  set; the adapter uses the `.workspace-leaf` element. */
+  pane: unknown;
+  /** The section's first line, or `null` when Obsidian gave none. */
+  sectionStart: number | null;
+  /** The fence's source, verbatim as Obsidian rendered it. */
+  source: string;
+}
+
+/**
+ * Find the payload entry for every rendered fence, in order, or `null`
+ * where no entry is left. Each pane matches independently: the same note
+ * open in two panes renders every fence twice, and both panes must
+ * consume the payload from its start. Within a pane the used-entry set
+ * keeps two identical fences on their own entries.
+ *
+ * A fence with a section line is matched by that line first. A line
+ * match whose content disagrees is refused and the fence falls through
+ * to the content matcher with the same used-entry set, because a
+ * callout's section range can cover several blocks.
+ */
+export function matchPaneEntries<F extends RenderedFence, T extends LocatedEntry>(
+  fences: readonly F[],
+  entries: readonly T[],
+): (FenceMatch<T> | null)[] {
+  const usedByPane = new Map<unknown, Set<number>>();
+
+  return fences.map((fence) => {
+    let used = usedByPane.get(fence.pane);
+    if (!used) {
+      used = new Set<number>();
+      usedByPane.set(fence.pane, used);
+    }
+
+    const match =
+      (fence.sectionStart === null
+        ? null
+        : matchFenceByLine(entries, fence.sectionStart + 1, fence.source, used)) ??
+      matchFence(entries, fence.source, used);
+    if (match) used.add(match.index);
+    return match;
+  });
 }
 
 /** Compare forms: the exact text first, then with trailing whitespace
@@ -115,7 +163,7 @@ export function matchFence<T extends ContentEntry>(
   // so an exact match anywhere still wins over a looser one elsewhere.
   // The loosest form covers Obsidian's markdown parser stripping the
   // opening fence's indentation (up to three spaces) from the content it
-  // hands the post processor, while the engine's payload keeps the
+  // hands the code block processor, while the engine's payload keeps the
   // note's text verbatim.
   for (const compare of COMPARISONS) {
     for (const candidate of available) {
