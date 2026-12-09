@@ -171,8 +171,9 @@ export default class EpherPlugin extends Plugin {
 
   /** Obsidian focuses a rendered code block's wrapper on mousedown but
    *  does not put the cursor back into the fence, so a code block
-   *  processor has to supply click-to-edit itself. The expand button's
-   *  own click must keep working (#366 adds its propagation guard).
+   *  processor has to supply click-to-edit itself. The expand button
+   *  stops its own mousedown and click in `renderBlock`; the skip here
+   *  stays as the second guard for a bubble that still reaches the grid.
    *  Every render calls this: `renderBlocks` replaces the source-only
    *  block with a fresh one, and a listener left on the old node would
    *  never fire. */

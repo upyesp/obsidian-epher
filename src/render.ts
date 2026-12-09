@@ -157,6 +157,14 @@ function fillValueCell(doc: Document, cell: HTMLElement, label: string): void {
     text.textContent = expanded ? truncated : label;
   });
 
+  // Live Preview wraps the grid in Obsidian's code block widget, which
+  // focuses the block on mousedown. Stop the press and the click at the
+  // control, so expanding a value cannot also enter editing. The toggle
+  // above is on this button, so stopPropagation does not suppress it;
+  // the adapter's mousedown skip stays as a second guard.
+  button.addEventListener("mousedown", (event) => event.stopPropagation());
+  button.addEventListener("click", (event) => event.stopPropagation());
+
   cell.append(text, button);
 }
 
