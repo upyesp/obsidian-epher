@@ -3,11 +3,11 @@
 Add math code blocks to your notes. Evaluate math code blocks and graphs inside your notes.
 
 An Obsidian community plugin that turns every `epher` fence into a live
-result, in place, in Reading view: the source in a two-column table, the
-value beside each statement, graphs under the statement that produced
-them, and diagnostics on the statement that caused them. Every fence in a
-note compiles into one script, so a definition in one fence serves every
-later fence.
+result, in place, in Reading view and Live Preview: the source in a
+two-column table, the value beside each statement, graphs under the
+statement that produced them, and diagnostics on the statement that
+caused them. Every fence in a note compiles into one script, so a
+definition in one fence serves every later fence.
 
 Evaluation happens inside Obsidian. There is no network call, no process,
 and no per-platform binary: the engine is a WebAssembly build of epher,
@@ -16,11 +16,18 @@ desktop and mobile (`isDesktopOnly: false`).
 
 ## Status
 
-Release one renders in Reading view. The markdown post processor, the
-per-note registry, the settings tab, the caps, the trap recovery and the
-BRAT-ready package are in this tree; Live Preview is release two. The
-plugin is sideloaded or installed with BRAT for now; a community
-directory submission is a separate, later decision.
+Release two renders in both Reading view and Live Preview: with the
+cursor outside a fence the plugin's grid is shown, and with the cursor
+inside the fence, Obsidian's own editable source. The code block
+processor, the per-note registry, the editor-text read, click-to-edit,
+the settings tab, the caps, the trap recovery and the BRAT-ready package
+are in this tree.
+
+The plugin is **0.9.34** on engine **0.9.33**. Live Preview is a
+plugin-only change, so this is the first of the two allowed patch
+escapes; the next epher train resyncs the pair. The plugin is sideloaded
+or installed with BRAT for now; a community directory submission is a
+separate, later decision.
 
 ## Requirements
 
@@ -75,6 +82,20 @@ caused it. Every fence in a note shares one script, so a definition can
 live in one fence and be used in a later one. Fences in other languages
 are untouched.
 
+In Live Preview the same grid renders while the cursor is outside a
+fence. Moving the cursor into the fence shows Obsidian's own source,
+editable; leaving it brings the grid back. Clicking a rendered grid puts
+the cursor at the fence's first content line, so the mode switch is
+discoverable. The fence is evaluated from the editor's current text, so
+an unsaved edit is reflected as soon as the block re-renders. Plain
+source mode keeps showing the fence as text.
+
+A fence inside a callout, or any other blockquote, stays source-only in
+both Live Preview and Reading view. The engine projects only top-level
+fences, so a quoted fence has no payload entry to render. This is a
+pre-existing engine limitation, not a Live Preview regression; release
+two documents it and does not change Projection.
+
 The plugin's settings tab has one switch, **Automatic evaluation**. Off
 shows each epher fence's source only; on re-analyzes the open notes and
 renders their values again.
@@ -99,14 +120,21 @@ every epher fence in that file, so changing a definition refreshes its
 siblings. The note's analysis is cached by its text, so ten fences in one
 note cost one analysis. Two byte-identical fences keep their own payload
 entries: the plugin matches each rendered section's line to the engine's
-`startLine`, and only falls back to matching the fence's content when
-Obsidian gives no section for a fence.
+`startLine`, accepting the line only when the entry's content also
+agrees with the rendered source, and otherwise falls back to matching
+the fence's content. A section can cover several blocks, so the content
+check keeps a callout's range from pairing a fence with another fence's
+entry.
 
 ## Engine pin
 
-The plugin mirrors the epher train version. This tree pins engine
-**0.9.33** and records one sha256 per vendored file in
-[`vendor/manifest.json`](vendor/manifest.json):
+The plugin mirrors the epher train version. This tree pins plugin
+**0.9.34** on engine **0.9.33**, the first patch escape: Live Preview is
+a plugin-only change, so the pair takes one escape instead of waiting
+for a new train. `package.json`, `manifest.json`, `versions.json` and
+this README agree on that pair, the engine's wasm is unchanged, and the
+next train resyncs the pair. The engine records one sha256 per vendored
+file in [`vendor/manifest.json`](vendor/manifest.json):
 
 | file | sha256 |
 | --- | --- |
@@ -120,9 +148,10 @@ The plugin mirrors the epher train version. This tree pins engine
 The version rule: the plugin version is the engine version or the next
 two patch digits on the same major.minor, so engine 0.9.33 accepts plugin
 0.9.33, 0.9.34 and 0.9.35, and refuses 0.9.36 or a different train. A
-plugin-only fix may use an escape; the next train resyncs the pair.
-`pnpm vendor` and `pnpm check:vendor` both apply the rule, so a mirror is
-checked, not remembered.
+plugin-only fix may use an escape; the next train resyncs the pair. This
+tree is the first escape, plugin 0.9.34 on engine 0.9.33. `pnpm vendor`
+and `pnpm check:vendor` both apply the rule, so a mirror is checked, not
+remembered.
 
 The artifact comes from the epher repository's `crates/hosted/pkg`, built by
 `scripts/build-hosted-wasm.sh`; the Prism grammar is
@@ -233,14 +262,17 @@ Obsidian API is never loaded in CI.
 
 Obsidian cannot run in CI, so the behaviours that need a real vault are
 checked by hand: [docs/manual-vault-checklist.md](docs/manual-vault-checklist.md)
-covers BRAT and manual installs, Reading view, both themes, a phone or
-tablet, a definition across two fences, a sibling re-render after an edit,
-a cap, a trap, and an uninstall that leaves the notes untouched.
+covers BRAT and manual installs, Reading view as the release-one
+regression, Live Preview (grid outside the cursor, source inside,
+click-to-edit, an unsaved edit, a definition and a dependent fence, two
+panes, both themes, a phone or tablet, a cap, a trap, the expand
+control, a stable scroll position and a callout fence that stays
+source-only), and an uninstall that leaves the notes untouched.
 
 ## Layout
 
 ```text
-src/main.ts          the Obsidian adapter: post processor, registry, settings
+src/main.ts          the Obsidian adapter: code block processor, registry, settings
 src/caps.ts          the engine's capped payload as the line a fence shows
 src/match.ts         match a rendered fence to its payload entry by line, else by content
 src/render.ts        the pure renderer: source + analysis entry -> DOM
