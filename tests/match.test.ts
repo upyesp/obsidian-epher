@@ -172,7 +172,7 @@ describe("matchFenceByLine with the rendered source", () => {
   });
 
   it("leaves a mismatched line to the content matcher", () => {
-    // A callout's section can cover several blocks, so its line start can
+    // A section range can cover several blocks, so its line start can
     // point at another fence's entry; the refusal must let `matchFence`
     // pair the rendered source with the entry that analyzed it.
     const entries = [located("x = 1", 4, "first"), located("y = 2", 18, "second")];
@@ -186,10 +186,16 @@ interface Rendered {
   pane: string;
   sectionStart: number | null;
   source: string;
+  matchable?: boolean;
 }
 
-function fence(pane: string, sectionStart: number | null, source: string): Rendered {
-  return { pane, sectionStart, source };
+function fence(
+  pane: string,
+  sectionStart: number | null,
+  source: string,
+  matchable?: boolean,
+): Rendered {
+  return { pane, sectionStart, source, ...(matchable === undefined ? {} : { matchable }) };
 }
 
 describe("matchPaneEntries", () => {
@@ -243,5 +249,18 @@ describe("matchPaneEntries", () => {
     const fences = [fence("left", 3, "x = 1"), fence("left", 3, "x = 1")];
 
     expect(matchPaneEntries(fences, entries).map((match) => match?.index ?? null)).toEqual([0, null]);
+  });
+
+  it("skips a non-matchable callout fence without consuming its entry", () => {
+    // The engine projects only top-level fences, so a callout or any
+    // other blockquote fence has no payload entry even when its source
+    // is identical to a top-level fence's. It must not take that entry.
+    const entries = [located("x = 1", 4, "top-level")];
+    const fences = [fence("left", null, "x = 1", false), fence("left", 3, "x = 1")];
+
+    expect(matchPaneEntries(fences, entries).map((match) => match?.entry.label ?? null)).toEqual([
+      null,
+      "top-level",
+    ]);
   });
 });

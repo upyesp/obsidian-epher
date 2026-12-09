@@ -50,6 +50,10 @@ interface BlockRecord {
   /** The section's first line, or `null` when Obsidian gave no section.
    *  The fence's content starts one line later. */
   sectionStart: number | null;
+  /** Whether the rendered container is inside a blockquote or a callout.
+   *  The engine projects only top-level fences, so this block has no
+   *  payload entry and must not consume one. */
+  inCallout: boolean;
   /** The row-id prefix, unique to this fence in this vault session. */
   idPrefix: string;
 }
@@ -144,10 +148,11 @@ export default class EpherPlugin extends Plugin {
   ): Promise<void> {
     // The section's first line, taken before the container is cleared. The
     // fence's content starts one line later; the payload's `startLine`
-    // uses that same line, so two identical fences stay distinct. Live
-    // Preview gives no section inside a callout, so the record keeps
-    // `null` and the content matcher pairs the fence by its source.
+    // uses that same line, so two identical fences stay distinct. A
+    // callout or any other blockquote is not projected and gets no
+    // section, so its record is marked unmatchable and shows source only.
     const sectionStart = ctx.getSectionInfo(el)?.lineStart ?? null;
+    const inCallout = el.closest("blockquote, .callout") !== null;
     const state = this.stateFor(ctx.sourcePath);
     const idPrefix = `epher-block-${(this.blockSerial += 1)}`;
     const block = renderBlock({
@@ -163,8 +168,15 @@ export default class EpherPlugin extends Plugin {
     // holding a second grid.
     el.empty();
     el.append(block);
-    state.blocks.push({ el: block, path: ctx.sourcePath, source, sectionStart, idPrefix });
-    this.wireEdit(block, ctx.sourcePath, source, sectionStart);
+    state.blocks.push({
+      el: block,
+      path: ctx.sourcePath,
+      source,
+      sectionStart,
+      inCallout,
+      idPrefix,
+    });
+    this.wireEdit(block, ctx.sourcePath, sectionStart);
 
     if (this.settings.autoEvaluate) await this.refresh(ctx.sourcePath);
   }
@@ -177,46 +189,51 @@ export default class EpherPlugin extends Plugin {
    *  Every render calls this: `renderBlocks` replaces the source-only
    *  block with a fresh one, and a listener left on the old node would
    *  never fire. */
-  private wireEdit(
-    block: HTMLElement,
-    path: string,
-    source: string,
-    sectionStart: number | null,
-  ): void {
+  private wireEdit(block: HTMLElement, path: string, sectionStart: number | null): void {
     block.addEventListener("mousedown", (event) => {
       const target = event.target;
       if (target instanceof Element && target.closest("button.epher-expand")) return;
-      const inCallout = block.closest(".callout") !== null;
-      if (this.editBlock(path, source, sectionStart, inCallout)) event.preventDefault();
+      if (this.editBlock(block, path, sectionStart)) event.preventDefault();
     });
   }
 
-  /** Put the cursor at the fence's first content line, so Live Preview
-   *  swaps the grid back to its source. Returns false when the note has
-   *  no source-mode view (Reading view), where a click is not an edit. */
-  private editBlock(
-    path: string,
-    source: string,
-    sectionStart: number | null,
-    inCallout: boolean,
-  ): boolean {
-    const view = this.markdownViewFor(path);
+  /** Put the cursor at the fence's first content line, in the pane that
+   *  holds this block, so Live Preview swaps the grid back to its source.
+   *  Returns false when no source-mode view of the note contains the
+   *  block (Reading view, for example), where a click is not an edit. */
+  private editBlock(block: HTMLElement, path: string, sectionStart: number | null): boolean {
+    if (sectionStart === null) return false;
+    const view = this.markdownViewForBlock(path, block);
     if (!view) return false;
-    const line =
-      sectionStart === null
-        ? this.sourceLine(view.editor.getValue(), source, inCallout)
-        : sectionStart + 1;
-    if (line === null) return false;
-    const at = { line, ch: 0 };
+    const at = { line: sectionStart + 1, ch: 0 };
     view.editor.setCursor(at);
     view.editor.scrollIntoView({ from: at, to: at }, true);
     view.editor.focus();
     return true;
   }
 
+  /** The source-mode view whose container holds `block`. A Reading view
+   *  block's own view is not source-mode, so no view contains it here
+   *  and a click there is a no-op; it must not move another pane. */
+  private markdownViewForBlock(path: string, block: HTMLElement): MarkdownView | null {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view as MarkdownView;
+      if (
+        view.file?.path === path &&
+        view.getMode() === "source" &&
+        view.editor &&
+        view.containerEl.contains(block)
+      ) {
+        return view;
+      }
+    }
+    return null;
+  }
+
   /** The active source-mode view for a path, then any source-mode leaf
-   *  for it. Live Preview and source mode both report `source`; Reading
-   *  view reports `preview` and has no editor to move. */
+   *  for it, for the note text this plugin analyzes. Live Preview and
+   *  source mode both report `source`; Reading view reports `preview`,
+   *  so the vault read is its fallback. */
   private markdownViewFor(path: string): MarkdownView | null {
     const active = this.app.workspace.activeLeaf?.view as MarkdownView | undefined;
     if (active?.file?.path === path && active.getMode() === "source" && active.editor) {
@@ -246,25 +263,6 @@ export default class EpherPlugin extends Plugin {
     } catch {
       return null;
     }
-  }
-
-  /** The 0-based line where `source` starts in `text`, for the callout
-   *  case where Obsidian gives no section. Callout fences carry the
-   *  blockquote marker in the editor text but not in the rendered
-   *  source, so each line is compared after its quote markers are
-   *  removed; a quoted block must still start on a quoted line. */
-  private sourceLine(text: string, source: string, quotedOnly: boolean): number | null {
-    const wanted = source.split(/\r?\n/);
-    const lines = text.split(/\r?\n/);
-    const same = (line: string, expected: string): boolean => {
-      if (quotedOnly && !line.trimStart().startsWith(">")) return false;
-      const content = line.replace(/^\s*(?:>\s?)+/, "").trimEnd();
-      return content === expected.trimEnd();
-    };
-    for (let start = 0; start + wanted.length <= lines.length; start += 1) {
-      if (wanted.every((line, offset) => same(lines[start + offset] ?? "", line))) return start;
-    }
-    return null;
   }
 
   /** The state for one path, created on first use. */
@@ -380,6 +378,7 @@ export default class EpherPlugin extends Plugin {
       : matchPaneEntries(
           live.map((record) => ({
             pane: this.paneOf(record.el),
+            matchable: !record.inCallout,
             sectionStart: record.sectionStart,
             source: record.source,
           })),
@@ -407,7 +406,7 @@ export default class EpherPlugin extends Plugin {
       });
       record.el.replaceWith(block);
       record.el = block;
-      this.wireEdit(block, record.path, record.source, record.sectionStart);
+      this.wireEdit(block, record.path, record.sectionStart);
       kept.push(record);
     });
     state.blocks = kept;

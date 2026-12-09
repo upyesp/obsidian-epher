@@ -122,9 +122,10 @@ note cost one analysis. Two byte-identical fences keep their own payload
 entries: the plugin matches each rendered section's line to the engine's
 `startLine`, accepting the line only when the entry's content also
 agrees with the rendered source, and otherwise falls back to matching
-the fence's content. A section can cover several blocks, so the content
-check keeps a callout's range from pairing a fence with another fence's
-entry.
+the fence's content. A section range can cover more than one block, so
+the content check keeps a line start from pairing a fence with a
+different fence's entry. Callout and blockquote fences are skipped
+before matching, because the engine projects only top-level fences.
 
 ## Engine pin
 
@@ -236,9 +237,11 @@ visually hidden `<caption>` naming it. Each source line is a
 `<td class="epher-value">` whose `aria-labelledby` names the source cell:
 the host passes a per-fence `idPrefix`, and without one the source's hash
 is the prefix. A value label over 80 characters is cut behind an
-`.epher-expand` button whose `aria-expanded` toggles the full text. A
-diagnostic is a `<tr class="epher-diagnostic">` with a `colspan="2"`
-message cell after its line, carrying `epher-severity-error`,
+`.epher-expand` button whose `aria-expanded` toggles the full text. The
+button stops its own `mousedown` and `click`, so expanding a value
+cannot also enter edit mode. A diagnostic is a
+`<tr class="epher-diagnostic">` with a `colspan="2"` message cell after
+its line, carrying `epher-severity-error`,
 `epher-severity-warning`, `epher-severity-information` or
 `epher-severity-hint`; a graph is a `<tr class="epher-graph">` with a
 `colspan="2"` cell after its anchor line, holding the SVG documents the
@@ -272,9 +275,10 @@ source-only), and an uninstall that leaves the notes untouched.
 ## Layout
 
 ```text
-src/main.ts          the Obsidian adapter: code block processor, registry, settings
+src/main.ts          the Obsidian adapter: code block processor, editor text,
+                     click-to-edit, registry, settings
 src/caps.ts          the engine's capped payload as the line a fence shows
-src/match.ts         match a rendered fence to its payload entry by line, else by content
+src/match.ts         line-and-content matching per pane
 src/render.ts        the pure renderer: source + analysis entry -> DOM
 src/engine.ts        the vendored wasm and glue behind createEngine()
 src/inline.ts        base64 + fflate gunzip decode
