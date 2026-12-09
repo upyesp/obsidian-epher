@@ -56,6 +56,7 @@ describe("the committed version pair", () => {
     expect(manifest.version).toBe(plugin.version);
     expect(patchEscapeError(plugin.version, vendor.engineVersion)).toBeNull();
     expect(versions[manifest.version]).toBe(manifest.minAppVersion);
-    expect(Object.keys(versions)).toEqual([manifest.version]);
+    // versions.json is cumulative: earlier plugin versions keep their
+    // entries, and only the current version's mapping must agree here.
   });
 });

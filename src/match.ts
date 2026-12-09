@@ -15,6 +15,10 @@
 // the caller rendered: a section's range can cover several blocks, so its
 // line start can otherwise pair a fence with another fence's entry. A
 // disagreement falls through to the content matcher.
+//
+// A fence the engine did not project, such as one inside a callout or any
+// other blockquote, is not matched at all: it renders source-only and does
+// not consume an entry another fence needs.
 
 /** What a payload entry must carry to be matched: its verbatim source. */
 export interface ContentEntry {
@@ -72,6 +76,10 @@ export interface RenderedFence {
   sectionStart: number | null;
   /** The fence's source, verbatim as Obsidian rendered it. */
   source: string;
+  /** Whether this fence has a payload entry to match. A callout or any
+   *  other blockquote fence is not projected, so the adapter passes
+   *  `false`; an absent field means matchable. */
+  matchable?: boolean;
 }
 
 /**
@@ -84,7 +92,9 @@ export interface RenderedFence {
  * A fence with a section line is matched by that line first. A line
  * match whose content disagrees is refused and the fence falls through
  * to the content matcher with the same used-entry set, because a
- * callout's section range can cover several blocks.
+ * section's range can cover several blocks. A non-matchable fence, such
+ * as one inside a callout or any other blockquote, returns `null` and
+ * leaves its pane's used-entry set untouched.
  */
 export function matchPaneEntries<F extends RenderedFence, T extends LocatedEntry>(
   fences: readonly F[],
@@ -93,6 +103,8 @@ export function matchPaneEntries<F extends RenderedFence, T extends LocatedEntry
   const usedByPane = new Map<unknown, Set<number>>();
 
   return fences.map((fence) => {
+    if (fence.matchable === false) return null;
+
     let used = usedByPane.get(fence.pane);
     if (!used) {
       used = new Set<number>();
