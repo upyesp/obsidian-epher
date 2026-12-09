@@ -8,6 +8,17 @@ platform and the plugin version beside a failure.
 The plugin version is 0.9.33 and the vendored engine reports 0.9.33. The
 three installed files are `main.js`, `manifest.json` and `styles.css`.
 
+## Verification record
+
+- 2026-12-09: Obsidian 1.15.1 on Windows. Plugin 0.9.33 installed with
+  BRAT from the 0.9.33 release. Every desktop check in this document
+  passed, including the uninstall check in section 16. Mobile (section
+  13) has not been run yet.
+- Released artifact: `main.js` 1,351,436 bytes, sha256
+  `dc5aefd6133de3f998b8293afbb3bdfdca70442b1ab5f043280075b238abd05f`,
+  built from `d09addf` on Node 22 in CI. A local Node 26 rebuild differs
+  only in the gzip stream; the decompressed wasm is byte-identical.
+
 ## 0. Prepare a throwaway vault
 
 Use a vault that does not hold work you care about, or a copy of one. The
