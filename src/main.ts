@@ -341,15 +341,68 @@ export default class EpherPlugin extends Plugin {
     return el.closest(".workspace-leaf") ?? "no-pane";
   }
 
-  /** The connected block whose fence starts first in the note, for a
-   *  message that has no fence of its own (a wasm trap). */
+  /** Whether a rendered block is laid out. A mode switch can leave the
+   *  previous rendering connected but hidden in the same pane. */
+  private isVisible(el: HTMLElement): boolean {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  /** Which connected records may compete for a payload entry. A mode
+   *  switch can leave the old rendering connected but hidden in the same
+   *  pane; the visible record for a fence owns the entry, and its hidden
+   *  twin must not consume it. Records at different lines or panes are
+   *  distinct fences and stay matchable. */
+  private matchableRecords(live: readonly BlockRecord[]): Map<BlockRecord, boolean> {
+    const matchable = new Map<BlockRecord, boolean>();
+    const byPane = new Map<Element | string, Map<number, BlockRecord>>();
+    for (const record of live) {
+      if (record.inCallout || record.sectionStart === null) continue;
+      const pane = this.paneOf(record.el);
+      let byLine = byPane.get(pane);
+      if (!byLine) {
+        byLine = new Map<number, BlockRecord>();
+        byPane.set(pane, byLine);
+      }
+      const current = byLine.get(record.sectionStart);
+      if (!current) {
+        byLine.set(record.sectionStart, record);
+        matchable.set(record, true);
+        continue;
+      }
+      const recordVisible = this.isVisible(record.el);
+      const currentVisible = this.isVisible(current.el);
+      if (recordVisible && !currentVisible) {
+        matchable.set(current, false);
+        byLine.set(record.sectionStart, record);
+        matchable.set(record, true);
+      } else {
+        matchable.set(record, false);
+        if (currentVisible) matchable.set(current, true);
+      }
+    }
+    return matchable;
+  }
+
+  /** The block whose fence starts first in the note, for a message that
+   *  has no fence of its own (a wasm trap). A visible block wins over a
+   *  hidden tab of the same note, so the message lands where the user is
+   *  looking. */
   private firstRecord(state: NoteState): BlockRecord | null {
     let first: BlockRecord | null = null;
     for (const record of state.blocks) {
       if (!record.el.isConnected) continue;
       const line = record.sectionStart ?? Number.MAX_SAFE_INTEGER;
       const firstLine = first?.sectionStart ?? Number.MAX_SAFE_INTEGER;
-      if (first === null || line < firstLine) first = record;
+      const visible = this.isVisible(record.el);
+      const firstVisible = first ? this.isVisible(first.el) : false;
+      if (
+        first === null ||
+        (visible && !firstVisible) ||
+        (visible === firstVisible && line < firstLine)
+      ) {
+        first = record;
+      }
     }
     return first;
   }
@@ -371,6 +424,7 @@ export default class EpherPlugin extends Plugin {
     const cappedMessage = capped ? capMessage(capped) : "";
     const onceTarget = messageOnce ? this.firstRecord(state) : null;
     const live = state.blocks.filter((record) => record.el.isConnected);
+    const matchable = this.matchableRecords(live);
     // A capped payload holds no evaluation, so its entries carry no
     // values to place and nothing is matched.
     const matches = capped
@@ -378,7 +432,7 @@ export default class EpherPlugin extends Plugin {
       : matchPaneEntries(
           live.map((record) => ({
             pane: this.paneOf(record.el),
-            matchable: !record.inCallout,
+            matchable: !record.inCallout && (matchable.get(record) ?? true),
             sectionStart: record.sectionStart,
             source: record.source,
           })),
