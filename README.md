@@ -266,13 +266,16 @@ Obsidian API is never loaded in CI.
 ## Manual verification
 
 Obsidian cannot run in CI, so the behaviours that need a real vault are
-checked by hand: [docs/manual-vault-checklist.md](docs/manual-vault-checklist.md)
+checked outside CI: by hand, or by an automation pass against a
+throwaway vault. [docs/manual-vault-checklist.md](docs/manual-vault-checklist.md)
 covers BRAT and manual installs, Reading view as the release-one
 regression, Live Preview (grid outside the cursor, source inside,
 click-to-edit, an unsaved edit, a definition and a dependent fence, two
 panes, both themes, a phone or tablet, a cap, a trap, the expand
 control, a stable scroll position and a callout fence that stays
-source-only), and an uninstall that leaves the notes untouched.
+source-only), and an uninstall that leaves the notes untouched. The
+release-two automation pass and its remaining gaps are recorded in
+[docs/release-two-automation.md](docs/release-two-automation.md).
 
 ## Layout
 

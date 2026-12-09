@@ -19,10 +19,17 @@ first patch escape. The three installed files are `main.js`,
   `dc5aefd6133de3f998b8293afbb3bdfdca70442b1ab5f043280075b238abd05f`,
   built from `d09addf` on Node 22 in CI. A local Node 26 rebuild differs
   only in the gzip stream; the decompressed wasm is byte-identical.
-- Release two (plugin 0.9.34, engine 0.9.33) has not been verified in a
-  vault yet. Run the Reading view regression (section 3), the Live
-  Preview section (13), and the install, theme and uninstall checks
-  again; record the Obsidian version, platform and theme.
+- 2026-12-09: release two automated desktop pass, macOS 27.2.1,
+  Obsidian 1.15.1. Plugin 0.9.34 installed manually on engine 0.9.33.
+  Sections 0, 2-13, 15, 16 and 17 passed. Section 1 (BRAT) was not used
+  because the pass installed the three files manually; section 14
+  (mobile) and the phone check in section 13 were not run. This was a
+  CDP/Playwright pass against a throwaway vault, not a human pass; see
+  [release-two-automation.md](release-two-automation.md).
+- Release two artifact: `main.js` 1,351,811 bytes, sha256
+  `ab2818ac9f7afc138ec6eba8aa9311fcfff8a6d1f6df6c56b229c0630d4254f6`,
+  built locally on Node 26. The CI Node 22 rebuild differs only in the
+  gzip stream; the decompressed wasm is byte-identical.
 
 ## 0. Prepare a throwaway vault
 
