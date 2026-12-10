@@ -15,6 +15,10 @@ on:
 
 permissions:
   contents: write
+  # For the build-provenance attestation below: the token mints the OIDC
+  # identity and writes the attestation store record.
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -71,6 +75,17 @@ jobs:
 
       - name: Package the release
         run: pnpm package
+
+      # Attest before uploading, so the digests recorded are the digests the
+      # release carries. Anyone can then check an asset:
+      #   gh attestation verify main.js --repo upyesp/obsidian-epher
+      - name: Attest the release assets
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/main.js
+            dist/manifest.json
+            dist/styles.css
 
       - name: Create the tag and the release
         env:

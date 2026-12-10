@@ -12,13 +12,26 @@ import {
   TFile,
   loadPrism,
 } from "obsidian";
-import { MarkdownView, type App, type MarkdownPostProcessorContext } from "obsidian";
+import {
+  MarkdownView,
+  type App,
+  type MarkdownPostProcessorContext,
+  type SettingDefinitionItem,
+} from "obsidian";
 import grammar from "../vendor/epher.prism.js";
 import { capMessage } from "./caps";
 import { createEngine, type AnalysisPayload, type Engine } from "./engine";
 import { decodeBase64Gzip } from "./inline";
 import { matchPaneEntries } from "./match";
 import { renderBlock, type BlockMessage } from "./render";
+import {
+  AUTO_EVALUATE_DESCRIPTION,
+  AUTO_EVALUATE_KEY,
+  AUTO_EVALUATE_NAME,
+  DEFAULT_SETTINGS,
+  epherSettingDefinitions,
+  type EpherSettings,
+} from "./settings";
 import { wasmBase64 } from "virtual:engine-inline";
 
 /** How long a note waits after a modification before it is re-analyzed:
@@ -33,13 +46,9 @@ const TRAP_MESSAGE: BlockMessage = {
   severity: "error",
 };
 
-/** The one setting the plugin has, and its default. */
-export interface EpherSettings {
-  /** Evaluate fences when they render. Off shows their source only. */
-  autoEvaluate: boolean;
-}
-
-const DEFAULT_SETTINGS: EpherSettings = { autoEvaluate: true };
+/** The settings shape lives in ./settings with its search definition; the
+ *  adapter only needs the type. */
+export type { EpherSettings } from "./settings";
 
 /** One rendered epher block and the source it was rendered from. */
 interface BlockRecord {
@@ -520,15 +529,36 @@ class EpherSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  /** Obsidian 1.13+ renders a setting from these definitions, and settings
+   *  search finds it there. The tab below still draws the row by hand
+   *  because `minAppVersion` is 1.4.0: older versions never call this. */
+  override getSettingDefinitions(): SettingDefinitionItem[] {
+    return epherSettingDefinitions();
+  }
+
+  /** Search reads and writes through these two, so a toggle changed from
+   *  search takes the same path as one changed in the tab: `setAutoEvaluate`
+   *  saves the setting and re-renders open notes. */
+  override getControlValue(key: string): unknown {
+    if (key === AUTO_EVALUATE_KEY) return this.plugin.settings.autoEvaluate;
+    return super.getControlValue(key);
+  }
+
+  override async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === AUTO_EVALUATE_KEY) {
+      await this.plugin.setAutoEvaluate(value === true);
+      return;
+    }
+    await super.setControlValue(key, value);
+  }
+
   override display(): void {
     const { containerEl } = this;
     containerEl.empty();
 
     new Setting(containerEl)
-      .setName("Automatic evaluation")
-      .setDesc(
-        "Evaluate epher fences when a note renders. Turn this off to show each fence's source only until you turn it back on.",
-      )
+      .setName(AUTO_EVALUATE_NAME)
+      .setDesc(AUTO_EVALUATE_DESCRIPTION)
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.autoEvaluate).onChange(async (value) => {
           await this.plugin.setAutoEvaluate(value);

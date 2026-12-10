@@ -360,12 +360,22 @@ release assets are exactly the three files Obsidian installs:
 | `manifest.json` | id `epher`, version, `minAppVersion` 1.4.0 |
 | `styles.css` | the table, values, diagnostics, graphs, expand control and cap line |
 
-`.github/workflows/release.yml` is dispatched by hand from `main`: it refuses
-any other ref, reads the version from `manifest.json`, refuses a version that
-already has a tag or release, installs from the frozen lockfile, checks the
-vendor hashes, type-checks, tests, packages, then creates the tag at that
-commit and publishes a GitHub release with exactly the three files.
+`.github/workflows/release.yml` is dispatched by hand from `main` (the train
+can dispatch it too, see [Activating it](#activating-it)): it refuses any other
+ref, reads the version from `manifest.json`, refuses a version that already has
+a tag or release, installs from the frozen lockfile, checks the vendor hashes,
+type-checks, tests, packages, attests the three files, then creates the tag at
+that commit and publishes a GitHub release with exactly those files.
 `versions.json` maps the plugin version to its minimum Obsidian version.
+
+The attestation is build provenance, recorded before the upload so its digests
+are the release's. It answers what the directory's review recommends: anyone
+can check that an asset came out of this workflow at a commit, without trusting
+the upload:
+
+```sh
+gh attestation verify main.js --repo upyesp/obsidian-epher
+```
 
 ## Rendering contract
 
@@ -405,6 +415,25 @@ definition across two fences, a sibling re-render after an edit, a cap, a trap,
 and an uninstall that leaves the notes untouched. Both passes are recorded in
 that file's verification record: 1.15.1 on Windows for the desktop, and 0.9.35
 on Android for the phone.
+
+## Lint deviations
+
+The directory's review runs a lint pass and reports warnings, none of which
+block publication. The source fixes what can be fixed and records the rest:
+
+- `prefer-create-el` in `src/render.ts` is deliberate. The renderer builds
+  plain DOM from the `Document` it is given instead of Obsidian's `createEl`
+  helpers, so it runs under jsdom in the tests without the Obsidian runtime;
+  those helpers are prototype extensions that exist only inside Obsidian.
+  Shimming them would buy a quieter scan and cost the renderer its
+  independence, so the deviation is recorded here instead.
+- The useless escapes in the vendored `epher.prism.js` are fixed in
+  upyesp/epher. The copy here picks the fix up at the next re-vendor, because
+  `check:vendor` refuses an edited copy, and that re-vendor needs a release.
+- Settings search (`getSettingDefinitions`, Obsidian 1.13+), the two CSS
+  feature notes and the release attestation are fixed in the source, not
+  waived. Settings search is gated by version: older Obsidian never calls the
+  definitions, and the tab still draws the row by hand for them.
 
 ## Layout
 
