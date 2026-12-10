@@ -4,6 +4,9 @@ Thank you for considering a contribution. This plugin vendors the
 [epher](https://epher.org) engine — `main.js` embeds a WebAssembly build of
 it — so a few commands are specific to this repository.
 
+See [`docs/developing.md`](./docs/developing.md) for the engine pin, the
+rendering contract and the layout.
+
 ## Setup
 
 You need Node 22 or newer and [pnpm](https://pnpm.io). Dependencies are
@@ -31,8 +34,9 @@ releases are cut by maintainers through the manual release workflow.
 
 A new epher release is normally picked up by the train: an hourly workflow
 re-vendors the engine, bumps the plugin onto that train and opens a pull
-request for review. See [docs/train.md](docs/train.md) for what runs when,
-the credential and variable it needs, and what to do when a leg fails.
+request for review. See [Release train](./docs/developing.md#release-train) for
+what runs when, the credential and variable it needs, and what to do when a
+leg fails.
 
 The manual path stays available. The vendored engine is pinned:
 `scripts/versions.mjs` records which plugin versions each engine release

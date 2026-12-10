@@ -24,7 +24,8 @@ name: Train
 #
 # and back off with `gh variable delete TRAIN_AUTO_RELEASE`.
 #
-# Recovery is in docs/train.md: a red PR, a failed release, a missed run.
+# Recovery is in docs/developing.md, section "Release train": a red PR, a
+# failed release, a missed run.
 
 on:
   schedule:

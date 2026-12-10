@@ -3,7 +3,7 @@
   "name": "epher",
   "version": "0.9.33",
   "minAppVersion": "1.4.0",
-  "description": "Add math code blocks to your notes. Evaluate math code blocks and graphs inside your notes.",
+  "description": "Evaluate math inside your notes: values beside each statement, graphs under them, diagnostics on the line that caused them.",
   "author": "epher contributors",
   "authorUrl": "https://epher.org",
   "isDesktopOnly": false

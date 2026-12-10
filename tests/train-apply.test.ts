@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bumpVersionFiles, syncPinSection } from "../scripts/train-apply.mjs";
+import { bumpVersionFiles, pickPinDoc, syncPinSection } from "../scripts/train-apply.mjs";
 
 function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(join(process.cwd(), path), "utf8")) as T;
@@ -140,14 +140,45 @@ describe("syncPinSection", () => {
   });
 });
 
-describe("the committed README", () => {
-  it("already matches vendor/manifest.json, so a train rewrites it cleanly", () => {
-    const text = readFileSync(join(process.cwd(), "README.md"), "utf8");
+describe("pickPinDoc", () => {
+  it("prefers the developer docs and falls back to the README", () => {
+    const pin = "# Developing\n\n## Engine pin\n\n**0.9.33**\n";
+    const listing = "# epher for Obsidian\n\nNo pin here.\n";
+
+    expect(
+      pickPinDoc([
+        { path: "docs/developing.md", text: pin },
+        { path: "README.md", text: listing },
+      ]),
+    ).toBe("docs/developing.md");
+    expect(
+      pickPinDoc([
+        { path: "docs/developing.md", text: listing },
+        { path: "README.md", text: pin },
+      ]),
+    ).toBe("README.md");
+    expect(pickPinDoc([{ path: "README.md", text: listing }])).toBeNull();
+  });
+});
+
+describe("the committed docs", () => {
+  it("carry the pin in exactly one document, matching vendor/manifest.json", () => {
     const vendor = readJson<{ engineVersion: string; files: Record<string, string> }>(
       "vendor/manifest.json",
     );
+    const candidates = ["docs/developing.md", "README.md"].map((path) => ({
+      path,
+      text: readFileSync(join(process.cwd(), path), "utf8"),
+    }));
 
-    const result = syncPinSection(text, { version: vendor.engineVersion, files: vendor.files });
+    const path = pickPinDoc(candidates);
+    expect(path).toBe("docs/developing.md");
+
+    const doc = candidates.find((candidate) => candidate.path === path);
+    const result = syncPinSection(doc?.text ?? "", {
+      version: vendor.engineVersion,
+      files: vendor.files,
+    });
 
     expect(result.warnings).toEqual([]);
     expect(result.changed).toBe(false);
