@@ -105,13 +105,16 @@ export function planTrain({
   // (ADR-0100: the next train resyncs the pair, so an escape is spent, not
   // carried forward). Versions only move forwards, though: if the plugin
   // already sits past the version this engine would resync it to, the
-  // train cannot publish without breaking the release line, and a human
-  // has to decide between an escape and waiting for the next engine tag.
+  // train cannot publish without moving the line backwards. That is not a
+  // broken tree, it is the normal state after a review-fix release spent
+  // an escape, so it is a skip with the two ways forward named. Refusing
+  // would turn every hourly run into a false alarm until the engine
+  // catches up.
   if (pluginIsCurrentOrAhead && compareVersions(plugin, train) > 0) {
     return {
-      action: "refuse",
+      action: "skip",
       trainVersion,
-      reason: `the plugin is already at ${pluginVersion}, past the ${trainVersion} this engine resyncs to; publishing ${trainVersion} now would move the version line backwards`,
+      reason: `the plugin is already at ${pluginVersion}, ahead of engine ${trainVersion}, so there is nothing this release can publish; the train resumes when an engine release reaches ${pluginVersion}, or vendor ${trainVersion} by hand and keep the plugin version`,
     };
   }
 
