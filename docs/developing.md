@@ -10,9 +10,32 @@ live here instead. The commands are also summarised in
 
 Release one renders in Reading view. The markdown post processor, the per-note
 registry, the settings tab, the caps, the trap recovery and the release
-package are in this tree; Live Preview is release two (PR #2). Installs come
-from a GitHub release for now (BRAT or a manual copy, both below), while the
-community directory listing is prepared (epic #3).
+package are in this tree; Live Preview is release two (PR #2). Two install paths
+exist and their order matters: a GitHub release (BRAT or a manual copy, both
+below) works today, and the community plugins directory (epic #3, ticket #9)
+goes live once the first listing is accepted. README.md names both; see
+[Release ordering](#release-ordering) for what has to happen first, and the
+next section for what a maintainer can do today.
+
+## Release ordering
+
+README.md is the listing body, so it tells a reader to install epher from
+Obsidian's community plugins directory and shows Live Preview results beside
+the editor. Both are true of 0.9.34 and of nothing published yet: the newest
+release predates Live Preview, and the directory has no listing until ticket #9
+is submitted and accepted. The copy is not weakened to match today's release;
+the ordering keeps it true instead.
+
+1. Merge PR #2 (Live Preview) and release 0.9.34, tracked as upyesp/epher#367.
+   Ticket #9 needs that release, and this tree's listing copy describes it.
+2. Submit the first listing (#9) with the icon (#5) and after the mobile pass
+   (#6). From acceptance on, the directory installs 0.9.34 and later versions
+   by itself, and the Install section is literally true.
+3. Do not merge this branch into a tree whose `manifest.json` is below 0.9.34,
+   and do not cut a release from it before PR #2 has merged: the README would
+then promise a feature and an install path the release does not have. A release
+below 0.9.34 also owes the reader a different Install section, which is a
+change to this branch, not a change to the workflow.
 
 ## Requirements
 
@@ -115,11 +138,16 @@ epher repository.
 
 ```sh
 pnpm install --frozen-lockfile  # dependencies from the committed lockfile
+pnpm verify           # check:vendor, typecheck and test in one command, as CI runs them
 pnpm check:vendor     # recompute every sha256, fail on drift
 pnpm typecheck        # tsc --noEmit over src/, tests/ and vitest.config.mts
-pnpm test             # vitest: renderer, caps, matcher, engine, decode, versions, manifest, README
+pnpm test             # vitest: renderer, caps, matcher, engine, inline decode,
+                      # versions, manifest, README as listing copy, prose (ADR-0081),
+                      # icons, shared CLI helpers, and the train's planner and rewrites
 pnpm build            # write main.js with the engine inlined
-pnpm train:check      # what the release train would do about the latest engine release
+pnpm train:check      # what the release train would decide about the latest engine release
+node scripts/train-apply.mjs --versions --version x.y.z  # the train's version bump
+node scripts/train-apply.mjs --docs                      # the train's Engine pin rewrite
 pnpm package          # build, then write dist/ with exactly the three files
 ```
 
@@ -144,8 +172,8 @@ anything else. `dist/` is gitignored; the release attaches exactly it.
 
 `pnpm check:vendor` (via `scripts/vendor-lib.mjs`) recomputes every sha256 in
 `vendor/manifest.json` and enforces the patch-escape rule. `.github/workflows/ci.yml`
-runs install, `check:vendor`, `typecheck`, `test` and `build` on every push to
-`main` and every pull request; runners use Node 22.
+runs `pnpm verify` (that check, the type-check and the tests) and then `pnpm
+build` on every push to `main` and every pull request; runners use Node 22.
 
 ### Updating the engine
 
@@ -219,7 +247,8 @@ gh variable set TRAIN_AUTO_RELEASE --body true --repo upyesp/obsidian-epher
 with the built-in `GITHUB_TOKEN` does not trigger `ci.yml`, so the train would
 open a PR that never runs its checks. The same token dispatches `release.yml`,
 because a workflow cannot dispatch another workflow with the read-only default
-token.
+token, and reads the `ci.yml` runs for the merged commit before dispatching,
+which is the `actions: read` half of the `actions: write` the dispatch needs.
 
 `TRAIN_AUTO_RELEASE` stays unset until the first listing is live (ticket #9).
 While it is unset, a merge to `main` prints `gh workflow run release.yml
@@ -382,15 +411,20 @@ src/engine.ts        the vendored wasm and glue behind createEngine()
 src/inline.ts        base64 + fflate gunzip decode
 scripts/vendor.mjs   copy the artifact in, version-checked, write the manifest
 scripts/vendor-lib.mjs  hashing, the sorted manifest and the drift check, shared
-scripts/versions.mjs the engine/plugin patch-escape rule
+scripts/versions.mjs the engine/plugin patch-escape rule and the version ordering
 scripts/manifest.mjs the directory's manifest rules, tested by the build
-scripts/cli.mjs      the scripts' shared fail() and isFile()
+scripts/cli.mjs      the scripts' shared fail(), isFile(), readJson() and parseArgv()
 scripts/check-vendor.mjs  recompute every sha256
 scripts/build.mjs    inline the wasm, build the glue factory and bundle main.js
 scripts/glue-factory.mjs  wrap the vendored glue in a fresh-instance factory
 scripts/package.mjs  assemble dist/ with exactly the three installed files
+scripts/train.mjs    decide what one engine release means: skip, vendor or refuse
+scripts/train-apply.mjs  the train's two edits: the version bump and the Engine pin
 vendor/              engine, glue, grammar and fixtures, all hash-pinned
-tests/               renderer, caps, matcher, engine, decode, version, manifest and README suites
+tests/               renderer, caps, matcher, engine, inline decode, versions, manifest,
+                     README as listing copy, prose (ADR-0081), icons, CLI helpers and the
+                     train's planner and rewriters (train*.test.ts)
+.github/workflows/   ci.yml (verify + build), release.yml (publish), train.yml (the train)
 docs/                the manual vault checklist, these developer notes and the listing assets
 ```
 

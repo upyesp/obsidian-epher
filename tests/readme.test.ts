@@ -71,6 +71,25 @@ describe("README as the marketplace excerpt", () => {
     expect(sentence).toBe(`${description.split(":")[0]}.`);
     expect(body).not.toMatch(/LaTeX|3D surfaces?/); // decision 2: verified-only copy
   });
+
+  it("makes no claim the project has not verified", () => {
+    // The listing copy is the artefact ticket #9 submits, so it is not
+    // weakened to what 0.9.33 happens to do; instead it may never carry a
+    // feature the plugin does not render. The two unverified items are LaTeX
+    // and 3D surfaces (docs/listing/draft-listing.md, decision 2). Checked
+    // over the whole file, fences included, so a code sample cannot smuggle
+    // one in where the prose check above would not look.
+    const whole = read("README.md");
+
+    expect(whole).not.toMatch(/latex/i);
+    expect(whole).not.toMatch(/\b3d\b/i);
+  });
+
+  it("carries no em-dash, per ADR-0081", () => {
+    // tests/prose.test.ts scans the whole tree; this one keeps the listing
+    // body, which is the text a marketplace reader actually meets, explicit.
+    expect(read("README.md")).not.toContain("\u2014");
+  });
 });
 
 describe("the developer docs that left the README", () => {

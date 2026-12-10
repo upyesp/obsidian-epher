@@ -24,7 +24,10 @@ pnpm install --frozen-lockfile
 | `pnpm typecheck` | type-check with `tsc --noEmit` |
 | `pnpm test` | run the vitest suite |
 | `pnpm check:vendor` | verify the vendored engine matches the pinned epher release |
+| `pnpm verify` | `check:vendor`, `typecheck` and `test` in one command, as CI runs them |
 | `pnpm vendor` | re-vendor the engine from an epher release (maintainers) |
+| `pnpm train:check` | what the release train would decide about the latest engine release |
+| `pnpm train:apply` | the train's own edits: `--versions --version x.y.z`, then `--docs` |
 | `pnpm package` | build and package the release assets |
 
 The release assets are exactly `main.js`, `manifest.json` and `styles.css`;
