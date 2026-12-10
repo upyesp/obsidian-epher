@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The train's edits to this repository, as pure transforms plus a thin
 // CLI: the version bump the release contract needs, and the released
-// engine pin — the version and one sha256 per vendored file — wherever the
+// engine pin: the version and one sha256 per vendored file, wherever the
 // committed docs keep it. Keeping them out of the YAML is what makes them
 // testable (tests/train-apply.test.ts); the workflow only decides when to
 // call them, which is the order versions → vendor → docs.
@@ -74,8 +74,8 @@ const PINNED_VERSION = /\*\*\d+\.\d+\.\d+\*\*/;
 const TABLE_ROW = /^(\| `([^`]+)` \| `)[0-9a-f]{64}(` \|)$/gm;
 
 /**
- * Rewrite a document's "Engine pin" section — the bold version and the
- * hashes of the files it lists — from the freshly vendored manifest.
+ * Rewrite a document's "Engine pin" section: the bold version and the
+ * hashes of the files it lists, from the freshly vendored manifest.
  *
  * The section is bounded by its heading and the next `## `, so prose
  * elsewhere is never touched. A section that is gone (another change may

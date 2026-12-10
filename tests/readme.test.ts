@@ -1,7 +1,7 @@
 // The directory excerpts README.md onto the listing page and rewrites its
 // relative links. A dead image, HTML the excerpt strips, or a developer
 // command in the user copy is a broken listing, so these checks pin the
-// excerpt shape — and that the docs which left the README landed in docs/.
+// excerpt shape, and that the docs which left the README landed in docs/.
 
 // @vitest-environment node
 import { existsSync, readFileSync } from "node:fs";
@@ -66,7 +66,7 @@ describe("README as the marketplace excerpt", () => {
     expect(sentence.length).toBeLessThanOrEqual(250);
     // The listing shows the manifest description under the name, so the
     // README's opening sentence must be that description's leading clause
-    // exactly — no paraphrase, no drift.
+    // exactly: no paraphrase, no drift.
     const { description } = JSON.parse(read("manifest.json")) as { description: string };
     expect(sentence).toBe(`${description.split(":")[0]}.`);
     expect(body).not.toMatch(/LaTeX|3D surfaces?/); // decision 2: verified-only copy

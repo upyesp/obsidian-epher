@@ -125,7 +125,7 @@ jobs:
           REASON: ${{ steps.plan.outputs.reason }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          echo "::notice::train: $ACTION ${TRAIN_VERSION} — $REASON"
+          echo "::notice::train: $ACTION $TRAIN_VERSION ($REASON)"
           {
             echo "### Train: $ACTION ${TRAIN_VERSION}"
             echo

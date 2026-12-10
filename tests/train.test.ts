@@ -19,7 +19,7 @@ function state(overrides: Partial<Parameters<typeof planTrain>[0]> = {}) {
   };
 }
 
-describe("planTrain — nothing to do", () => {
+describe("planTrain: nothing to do", () => {
   it("skips an engine version that is already vendored", () => {
     const plan = planTrain(state({ engineVersion: "0.9.33", vendoredVersion: "0.9.33" }));
 
@@ -30,7 +30,7 @@ describe("planTrain — nothing to do", () => {
   });
 });
 
-describe("planTrain — a fresh train", () => {
+describe("planTrain: a fresh train", () => {
   it("re-vendors at the engine's version when it is new", () => {
     const plan = planTrain(state());
 
@@ -47,7 +47,7 @@ describe("planTrain — a fresh train", () => {
   });
 });
 
-describe("planTrain — already published", () => {
+describe("planTrain: already published", () => {
   it("skips a version that already has a tag or release", () => {
     const plan = planTrain(state({ releasedVersions: ["0.9.33", "0.9.34"] }));
 
@@ -58,7 +58,7 @@ describe("planTrain — already published", () => {
   });
 });
 
-describe("planTrain — refused", () => {
+describe("planTrain: refused", () => {
   it("refuses an engine version that is not a bare x.y.z", () => {
     for (const engineVersion of ["0.9.35-rc.1", "0.9", "v0.9.34", ""]) {
       const plan = planTrain(state({ engineVersion }));
@@ -82,7 +82,7 @@ describe("planTrain — refused", () => {
   });
 });
 
-describe("planTrain — force", () => {
+describe("planTrain: force", () => {
   it("re-vendors the vendored version when a maintainer forces it", () => {
     const plan = planTrain(
       state({ engineVersion: "0.9.33", vendoredVersion: "0.9.33", force: true }),

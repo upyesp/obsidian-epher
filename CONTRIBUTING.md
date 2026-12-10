@@ -1,8 +1,8 @@
 # Contributing to obsidian-epher
 
 Thank you for considering a contribution. This plugin vendors the
-[epher](https://epher.org) engine — `main.js` embeds a WebAssembly build of
-it — so a few commands are specific to this repository.
+[epher](https://epher.org) engine: `main.js` embeds a WebAssembly build of
+it, so a few commands are specific to this repository.
 
 See [`docs/developing.md`](./docs/developing.md) for the engine pin, the
 rendering contract and the layout.

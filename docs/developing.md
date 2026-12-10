@@ -1,8 +1,8 @@
 # Developing obsidian-epher
 
 Notes for working on the plugin itself. The repository `README.md` is the
-user-facing listing copy — the community directory excerpts it onto the
-listing page — so the build steps, the engine pin and the rendering contract
+user-facing listing copy (the community directory excerpts it onto the
+listing page), so the build steps, the engine pin and the rendering contract
 live here instead. The commands are also summarised in
 [CONTRIBUTING.md](CONTRIBUTING.md); this file carries the detail behind them.
 
@@ -11,7 +11,7 @@ live here instead. The commands are also summarised in
 Release one renders in Reading view. The markdown post processor, the per-note
 registry, the settings tab, the caps, the trap recovery and the release
 package are in this tree; Live Preview is release two (PR #2). Installs come
-from a GitHub release for now — BRAT or a manual copy, both below — while the
+from a GitHub release for now (BRAT or a manual copy, both below), while the
 community directory listing is prepared (epic #3).
 
 ## Requirements
@@ -98,7 +98,7 @@ and records one sha256 per vendored file in
 | `epher.prism.js` | `f63722798747cfd1d44045e97109bd1642c59ec2deaa5eab0a94b17ff19cc5ff` |
 
 The version rule: the plugin version is the engine version or one of the
-next two patch digits on the same major.minor — two escapes, and a third
+next two patch digits on the same major.minor: two escapes, and a third
 patch or another train is refused. A plugin-only fix may use an escape; the
 next train resyncs the pair. `pnpm vendor` and `pnpm check:vendor` both
 apply the rule, so a mirror is checked, not remembered. (No version number
@@ -188,14 +188,15 @@ scripts/train-apply.mjs`; their decisions and rewrites are unit-tested in
 
 The decision, from `scripts/train.mjs`:
 
-- **skip** — the engine release is the vendored one, or the version it would
+- **skip**: the engine release is the vendored one, or the version it would
   publish already has a tag or release.
-- **vendor** — the engine release is new, so re-vendor it and move the plugin
+- **vendor**: the engine release is new, so re-vendor it and move the plugin
   to the engine's version (a train resyncs the pair; a patch escape is spent,
-  not carried forward — ADR-0100).
-- **refuse** — the engine release has no bare `x.y.z` version, or the resync
-  would move the plugin's version line backwards. A refusal fails the run on
-  purpose: it needs a person, not another hour.
+  not carried forward: ADR-0100).
+- **refuse**: the engine release has no bare `x.y.z` version, the committed
+  pair is outside ADR-0100's version rule, or the resync would move the
+  plugin's version line backwards. A refusal fails the run on purpose: it
+  needs a person, not another hour.
 
 A train opens one pull request, `Train: re-vendor engine x.y.z`, against
 `main`. CI has to be green and a maintainer has to merge it. That is the point
@@ -233,10 +234,10 @@ gh variable delete TRAIN_AUTO_RELEASE --repo upyesp/obsidian-epher
 
 **The tag has no hosted facade.** The train needs `crates/hosted` and
 `scripts/build-hosted-wasm.sh` in the released tree, because `crates/hosted/pkg`
-is not committed. `v0.9.33` predates both — the facade landed after that
-release, which is why this plugin's 0.9.33 was built from a staging commit — so
-the train stops at the clone with a message naming the missing path instead of
-failing inside cargo. The first tag cut after the facade landed is the first one
+is not committed. `v0.9.33` predates both (the facade landed after that
+release, which is why this plugin's 0.9.33 was built from a staging commit),
+so the train stops at the clone with a message naming the missing path instead
+of failing inside cargo. The first tag cut after the facade landed is the first one
 the train can carry; an older release is re-vendored by hand from the commit the
 plugin was built from, as [Updating the engine](#updating-the-engine) describes.
 
@@ -249,7 +250,7 @@ as [Updating the engine](#updating-the-engine) describes.
 **The PR is red.** The vendoring leg runs `check:vendor`, `typecheck`, `test`
 and `build` before it commits, so a red PR usually means the engine itself
 changed shape: a fixture the plugin pins was renamed, or the glue's exports
-moved. Fix it on the branch like any other change — the train does not retry a
+moved. Fix it on the branch like any other change: the train does not retry a
 branch that already exists. Once it is merged by hand, later trains pick up
 from the new vendored version.
 

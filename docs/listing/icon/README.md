@@ -1,8 +1,8 @@
 # Listing icon
 
 The marketplace listing icon is the epher mark from `https://epher.org`, not a
-new drawing. The mark is the product's face — it already appears in the site
-header, the favicon and the docs — and epher.org maintains it in three variants.
+new drawing. The mark is the product's face (it already appears in the site
+header, the favicon and the docs), and epher.org maintains it in three variants.
 Redrawing an Obsidian-flavoured "e" would put two different logos on the same
 product, so the icon here is a rasterisation of the upstream artwork, byte for
 byte.
@@ -28,15 +28,15 @@ corners and alpha 255 at the centre.
 
 ## Provenance
 
-- Source: <https://epher.org/icon.svg> — sha256
+- Source: <https://epher.org/icon.svg>, sha256
   `12ba52a1d4f200f3b1191323921a1fdfb1e7b45c73696193368eb7b0b45a697f`,
   `viewBox="0 0 512 512"`, tile `#1c1c1e`, glyph `#fcfcfc`.
 - Upstream variants (all three fetched 2026-12-10, none modified):
-  - `icon.svg` (1176 B) — **the one uploaded**: dark tile, light glyph. This
+  - `icon.svg` (1176 B): **the one uploaded**, dark tile, light glyph. This
     is also the site favicon.
-  - `icon-light.svg` (974 B) — light tile `#f5f5f7`, dark glyph `#1c1c1e`, for
+  - `icon-light.svg` (974 B): light tile `#f5f5f7`, dark glyph `#1c1c1e`, for
     dark theme headers where a dark tile would disappear.
-  - `icon-plain.svg` (939 B) — transparent background, white glyph, for dark
+  - `icon-plain.svg` (939 B): transparent background, white glyph, for dark
     surfaces where a tile would fight the background.
 - Uploaded variant: **`icon.svg`** (standard dark tile). The marketplace shows
   one icon on a light chrome, which is exactly the case the dark tile is drawn
@@ -59,10 +59,10 @@ corners and alpha 255 at the centre.
 - Format: PNG is what the form's file picker takes; SVG is the site's format,
   not the directory's. 512×512 is the primary size, 128×128 kept for surfaces
   that render the icon small.
-- No build step reads this directory — the PNGs exist only for the manual
+- No build step reads this directory: the PNGs exist only for the manual
   upload, so they are not in `dist/` or the release assets.
 - The counter (the hole inside the "e") in `icon.svg` and `icon-light.svg` is
   painted in the tile colour, not cut out with `fill-rule="evenodd"`; only
   `icon-plain.svg` uses a true hole. If a future surface ever puts the standard
   variant on a background other than its own tile, the counter would show as a
-  dark patch — transparent-background use is what `icon-plain.svg` is for.
+  dark patch, so transparent-background use is what `icon-plain.svg` is for.

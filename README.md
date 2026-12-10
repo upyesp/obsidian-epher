@@ -6,8 +6,8 @@ Evaluate math inside your notes. Write an `epher` fence and it evaluates in
 place: values beside their statements, graphs under theirs, diagnostics on the
 line that caused them. Every fence in a note shares one script, so a
 definition in one fence serves every later fence. The engine is WebAssembly
-inlined in the plugin itself — no network, no process, no per-platform binary
-— so it runs offline, built for desktop and mobile.
+inlined in the plugin itself (no network, no process, no per-platform binary),
+so it runs offline, built for desktop and mobile.
 
 ## Values beside every statement
 
@@ -70,7 +70,7 @@ and mobile, in light and dark themes:
 
 Two caps keep a runaway note from freezing Obsidian: a note may project at
 most 200 statements and 128 KB across its `epher` fences, and over a cap
-nothing evaluates — every fence shows its source plus a line naming the cap.
+nothing evaluates: every fence shows its source plus a line naming the cap.
 A crashing fence costs one line, not the plugin: the engine restarts fresh and
 the rest of the vault keeps rendering.
 
@@ -86,4 +86,4 @@ Community plugins, choose Browse, and search for epher.
 
 ## License
 
-[MIT](LICENSE) — the same license as epher, the engine it embeds.
+[MIT](LICENSE), the same license as epher, the engine it embeds.

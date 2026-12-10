@@ -82,7 +82,7 @@ export function planTrain({
     return {
       action: "skip",
       trainVersion: engineVersion,
-      reason: `version ${engineVersion} already has a tag or release; the train cannot publish it twice — a maintainer must bump the plugin version by hand and vendor it manually`,
+      reason: `version ${engineVersion} already has a tag or release; the train cannot publish it twice; a maintainer must bump the plugin version by hand and vendor it manually`,
     };
   }
 
@@ -223,7 +223,7 @@ async function main() {
   const human = [
     `train: engine ${release.tag} (${engineVersion})${release.url ? ` ${release.url}` : ""}`,
     `train: vendored ${state.vendoredVersion}, plugin ${state.pluginVersion}, released ${released.length ? released.join(", ") : "none"}`,
-    `train: ${plan.action}${plan.trainVersion ? ` ${plan.trainVersion}` : ""} — ${plan.reason}`,
+    `train: ${plan.action}${plan.trainVersion ? ` ${plan.trainVersion}` : ""}: ${plan.reason}`,
   ];
   const stream = args.githubOutput ? process.stderr : process.stdout;
   for (const line of human) stream.write(`${line}\n`);

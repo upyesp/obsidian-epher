@@ -1,6 +1,6 @@
 // The listing icon assets (ticket #5): the epher.org mark rasterised for the
 // marketplace Edit-listing form. The committed PNGs are the deliverable, so
-// they are what this test reads — no network, no rasteriser, just the bytes
+// they are what this test reads: no network, no rasteriser, just the bytes
 // that #9 will upload.
 
 // @vitest-environment node
@@ -18,7 +18,7 @@ type Png = {
   pixels: Uint8Array;
 };
 
-/** Byte at `index`, or 0 past the end — `noUncheckedIndexedAccess` makes plain
+/** Byte at `index`, or 0 past the end: `noUncheckedIndexedAccess` makes plain
  *  indexing `number | undefined`, and a decoder never reads out of bounds. */
 function at(bytes: Uint8Array, index: number): number {
   return bytes[index] ?? 0;
