@@ -102,21 +102,12 @@ jobs:
           force_flag=""
           if [ "${FORCE:-}" = "true" ]; then force_flag="--force"; fi
 
-          # The script prints the plan on stderr and key=value on stdout.
-          # 0 = nothing to do, 10 = re-vendor; anything else is a refusal or
-          # a broken run and has to stop the pipeline loudly.
-          set +e
+          # The script prints the plan on stderr and key=value on stdout, and
+          # exits 0 for every decision: the decision is the action word, not an
+          # exit code mirrored here. A broken run still fails this step, so the
+          # Report step below always has an action to read.
           node scripts/train.mjs --check --github-output --released "$RELEASED" $force_flag \
             >> "$GITHUB_OUTPUT"
-          status=$?
-          set -e
-          case "$status" in
-            0|10) ;;
-            *)
-              echo "::error::the train cannot proceed (exit $status); the reason is above and the next step is a human decision"
-              exit 1
-              ;;
-          esac
 
       - name: Report the decision
         env:
@@ -125,12 +116,22 @@ jobs:
           REASON: ${{ steps.plan.outputs.reason }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          set -euo pipefail
           echo "::notice::train: $ACTION $TRAIN_VERSION ($REASON)"
           {
             echo "### Train: $ACTION ${TRAIN_VERSION}"
             echo
             echo "$REASON"
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # A refusal is a decision, so the summary is written first and the
+          # run fails afterwards: the reason is what the person picking this up
+          # needs, and a red run is what makes sure they see it.
+          if [ "$ACTION" = "refuse" ]; then
+            echo "::error::the train refused this engine release: $REASON. See docs/developing.md, section Release train, for the two recovery paths."
+            exit 1
+          fi
+
           if [ "$ACTION" = "vendor" ] && [ "${DRY_RUN:-}" = "true" ]; then
             echo "::notice::dry run: the pull request was not opened"
           fi

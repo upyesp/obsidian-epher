@@ -5,7 +5,7 @@
 
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { exitCodeFor, normalizeTag, planTrain } from "../scripts/train.mjs";
+import { normalizeTag, planTrain } from "../scripts/train.mjs";
 
 /** The state the plugin is in today, with the engine side varied. */
 function state(overrides: Partial<Parameters<typeof planTrain>[0]> = {}) {
@@ -80,6 +80,35 @@ describe("planTrain: refused", () => {
     expect(plan.reason).toContain("0.9.35");
     expect(plan.reason).toContain("backwards");
   });
+
+  it("refuses a committed pair outside the version rule, naming the rule's reason", () => {
+    // The plugin sits three patches past the engine it vendors, which
+    // ADR-0100 allows at most two of: the tree is already outside the rule
+    // the release applies, so the train hands it to a person instead of
+    // reporting a quiet skip.
+    const plan = planTrain(state({ engineVersion: "0.9.34", pluginVersion: "0.9.37" }));
+
+    expect(plan.action).toBe("refuse");
+    expect(plan.reason).toContain("at most 2 escapes");
+    expect(plan.reason).toContain("0.9.37");
+  });
+
+  it("refuses a plugin on another major.minor line than the engine it would mirror", () => {
+    const plan = planTrain(state({ engineVersion: "0.9.34", pluginVersion: "0.10.1" }));
+
+    expect(plan.action).toBe("refuse");
+    expect(plan.reason).toContain("major.minor");
+  });
+
+  it("does not apply the escape rule to a plugin that trails its engine", () => {
+    // Trailing is the normal case before a train: the resync to the engine's
+    // version is the fix, so 0.9.30 -> 0.9.35 must still plan a train even
+    // though the committed pair is outside the escape window.
+    const plan = planTrain(state({ engineVersion: "0.9.35", pluginVersion: "0.9.30" }));
+
+    expect(plan.action).toBe("vendor");
+    expect(plan.trainVersion).toBe("0.9.35");
+  });
 });
 
 describe("planTrain: force", () => {
@@ -120,10 +149,3 @@ describe("normalizeTag", () => {
   });
 });
 
-describe("exitCodeFor", () => {
-  it("gives the workflow a code per decision", () => {
-    expect(exitCodeFor("skip")).toBe(0);
-    expect(exitCodeFor("vendor")).toBe(10);
-    expect(exitCodeFor("refuse")).toBe(20);
-  });
-});

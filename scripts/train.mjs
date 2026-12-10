@@ -24,17 +24,6 @@ export function normalizeTag(tag) {
   return /^[vV]\d+\.\d+\.\d+$/.test(tag) ? tag.slice(1) : tag;
 }
 
-/** The process exit codes the workflow branches on. */
-export const EXIT_CODES = { skip: 0, vendor: 10, refuse: 20 };
-
-/**
- * @param {"skip" | "vendor" | "refuse"} action
- * @returns {number} 0 nothing to do, 10 re-vendor, 20 a human must decide
- */
-export function exitCodeFor(action) {
-  return EXIT_CODES[action];
-}
-
 /**
  * Decide what the train should do about one engine release.
  *
@@ -85,29 +74,45 @@ export function planTrain({
     };
   }
 
+  const plugin = parseVersion(pluginVersion);
+  const train = parseVersion(trainVersion);
+  const pluginIsCurrentOrAhead =
+    plugin !== null && train !== null && compareVersions(plugin, train) >= 0;
+
+  // The pair this train would leave behind is (engine, engine), which the
+  // rule always allows. The pair that can be outside ADR-0100's rule is the
+  // committed one, plugin against the engine it is about to mirror, and that
+  // is the pair `pnpm check:vendor` judges. Ask the one rule (versions.mjs)
+  // rather than a copy of it here, and refuse with its own words: a tree the
+  // release would reject needs a person, and a skip would read as "nothing
+  // to do".
+  //
+  // Only a plugin that is current or ahead is judged: a plugin trailing its
+  // engine is the ordinary state before a train, and the resync to the
+  // engine's version is the fix, not a violation.
+  if (pluginIsCurrentOrAhead) {
+    const ruleProblem = patchEscapeError(pluginVersion, engineVersion);
+    if (ruleProblem) {
+      return {
+        action: "refuse",
+        trainVersion,
+        reason: `${ruleProblem}; the committed pair is outside ADR-0100's version rule, so a person has to decide before the next train`,
+      };
+    }
+  }
+
   // A train re-vendors the engine version and resyncs the plugin to it
   // (ADR-0100: the next train resyncs the pair, so an escape is spent, not
   // carried forward). Versions only move forwards, though: if the plugin
   // already sits past the version this engine would resync it to, the
   // train cannot publish without breaking the release line, and a human
   // has to decide between an escape and waiting for the next engine tag.
-  const plugin = parseVersion(pluginVersion);
-  const train = parseVersion(trainVersion);
-  if (plugin && train && compareVersions(plugin, train) > 0) {
+  if (pluginIsCurrentOrAhead && compareVersions(plugin, train) > 0) {
     return {
       action: "refuse",
       trainVersion,
       reason: `the plugin is already at ${pluginVersion}, past the ${trainVersion} this engine resyncs to; publishing ${trainVersion} now would move the version line backwards`,
     };
-  }
-
-  // The computed version is checked with the one rule `pnpm vendor` and
-  // `pnpm check:vendor` apply (scripts/versions.mjs), never with a copy of
-  // it here: whatever the resync policy becomes, the train cannot plan a
-  // pair the release would reject.
-  const ruleProblem = patchEscapeError(trainVersion, engineVersion);
-  if (ruleProblem) {
-    return { action: "refuse", trainVersion, reason: `${ruleProblem}; the train cannot mirror this engine` };
   }
 
   return {
@@ -126,12 +131,17 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const LATEST_RELEASE_URL = "https://api.github.com/repos/upyesp/epher/releases/latest";
 const USAGE = `usage: node scripts/train.mjs [--check] [--engine <tag>] [--released <tags>] [--force] [--github-output]
 
-  --check          decide (the default): print the plan and exit 0 skip, 10 vendor, 20 refuse
+  --check          decide (the default): print the plan
   --engine <tag>   the engine release to consider (default: the latest public release)
-  --released <t>   comma- or whitespace-separated plugin tags that are already published
+  --released <t>   comma- or whitespace-separated plugin tags that are already published;
+                   an empty value or a bare flag means nothing is released yet
   --force          re-vendor even when the engine version is already vendored
   --github-output  write action/train_version/reason/engine_tag/engine_version to stdout
-                   for $GITHUB_OUTPUT, and the human-readable lines to stderr`;
+                   for $GITHUB_OUTPUT, and the human-readable lines to stderr
+
+  The exit code is 0 for every decision (skip, vendor, refuse) and 1 only when
+  the run itself is broken, so the caller branches on the action word and the
+  reason always reaches the log first.`;
 
 function parseArgs(argv) {
   const { help, flags, options } = parseArgv(argv, {
@@ -231,8 +241,6 @@ async function main() {
       process.stdout.write(`${key}=${String(value).replace(/\n/g, " ")}\n`);
     }
   }
-
-  process.exitCode = exitCodeFor(plan.action);
 }
 
 // Importing this module (the tests) must not run the CLI.
