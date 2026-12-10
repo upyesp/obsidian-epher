@@ -30,7 +30,7 @@
   border-spacing: 0;
   table-layout: fixed;
   background: var(--background-secondary);
-  font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--font-monospace, monospace);
   font-size: var(--font-ui-small, 0.9em);
   line-height: 1.55;
 }
@@ -43,7 +43,6 @@
   padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
-  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }

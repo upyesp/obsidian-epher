@@ -2,6 +2,12 @@
 // in, a DOM subtree out. It imports nothing from Obsidian, so the
 // rendering contract is tested in jsdom against the engine's own fixture
 // payloads, and the post processor on top of it stays a thin adapter.
+//
+// That independence is why the nodes below are built with
+// `doc.createElement` rather than Obsidian's `createEl` helpers. The
+// directory's scan reports `prefer-create-el`; it is a deliberate
+// deviation, recorded in docs/developing.md ("Lint deviations"), not an
+// oversight.
 
 /** One inline value, anchored at the statement's last line. */
 export interface ValueEntry {
