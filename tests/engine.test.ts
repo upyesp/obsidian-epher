@@ -17,7 +17,6 @@ describe("createEngine", () => {
 
   it("loads the vendored wasm and reports its pinned version", () => {
     expect(engine.version).toBe(manifest.engineVersion);
-    expect(engine.version).toBe("0.9.33");
   });
 
   it("reproduces every fixture payload the Rust tests pin", () => {

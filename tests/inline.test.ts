@@ -5,7 +5,9 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { decodeBase64Gzip } from "../src/inline";
 import { createEngine } from "../src/engine";
-import { fixtureNote } from "./fixtures";
+import { fixtureNote, vendorManifest } from "./fixtures";
+
+const engineVersion = vendorManifest<{ engineVersion: string }>().engineVersion;
 
 const wasm = readFileSync(join(process.cwd(), "vendor", "epher_hosted_bg.wasm"));
 
@@ -44,7 +46,7 @@ describe("decodeBase64Gzip", () => {
   it("produces bytes the engine loads and analyzes with", () => {
     const engine = createEngine(decodeBase64Gzip(inline(wasm)));
 
-    expect(engine.version).toBe("0.9.33");
+    expect(engine.version).toBe(engineVersion);
     expect(engine.analyze(fixtureNote("values")).fences[0]?.values[0]?.label).toBe("= 42");
   });
 });
