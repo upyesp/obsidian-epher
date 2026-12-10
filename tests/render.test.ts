@@ -391,6 +391,26 @@ describe("renderBlock long values", () => {
     expect(text.textContent!.startsWith(label.slice(0, 80))).toBe(true);
   });
 
+  it("keeps the expand control's mouse events away from its ancestors", () => {
+    const block = longValue(label);
+    const host = document.createElement("div");
+    host.append(block);
+    const button = block.querySelector<HTMLButtonElement>("button.epher-expand")!;
+    const text = block.querySelector(".epher-value-text")!;
+    const seen: string[] = [];
+    for (const type of ["mousedown", "click"]) {
+      host.addEventListener(type, () => seen.push(type));
+      block.addEventListener(type, () => seen.push(`block-${type}`));
+    }
+
+    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    button.click();
+
+    expect(seen).toEqual([]);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(text.textContent).toBe(label);
+  });
+
   it("leaves a label of exactly 80 characters whole", () => {
     const exact = `= ${'1'.repeat(78)}`;
     const cell = longValue(exact).querySelector<HTMLElement>(".epher-value")!;

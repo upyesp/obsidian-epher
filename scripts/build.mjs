@@ -111,7 +111,7 @@ for (const name of ["manifest.json", "styles.css"]) {
 // the Obsidian API stubbed, fetch made fatal. This proves the inlined
 // bytes decode, the glue instantiates, and analyze answers, all from the
 // bundle that was just written. The stub only carries the members the
-// plugin's onload touches; the post processor is never invoked.
+// plugin's onload touches; the code block processor is never invoked.
 const require = Module.createRequire(import.meta.url);
 const originalLoad = Module._load;
 const realFetch = globalThis.fetch;
@@ -125,7 +125,7 @@ class StubPlugin {
     return null;
   }
   async saveData() {}
-  registerMarkdownPostProcessor() {}
+  registerMarkdownCodeBlockProcessor() {}
   addSettingTab() {}
   registerEvent() {}
 }
