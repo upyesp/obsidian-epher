@@ -11,31 +11,30 @@ live here instead. The commands are also summarised in
 Release one renders in Reading view. The markdown post processor, the per-note
 registry, the settings tab, the caps, the trap recovery and the release
 package are in this tree; Live Preview is release two (PR #2). Two install paths
-exist and their order matters: a GitHub release (BRAT or a manual copy, both
-below) works today, and the community plugins directory (epic #3, ticket #9)
-goes live once the first listing is accepted. README.md names both; see
-[Release ordering](#release-ordering) for what has to happen first, and the
-next section for what a maintainer can do today.
+exist and their order mattered: a GitHub release (BRAT or a manual copy, both
+below) works on its own, and the community plugins directory (epic #3, ticket
+#9) carries the plugin since 2026-12-10. README.md names both; see
+[Release ordering](#release-ordering) for what had to happen first.
 
 ## Release ordering
 
-README.md is the listing body, so it tells a reader to install epher from
-Obsidian's community plugins directory and shows Live Preview results beside
-the editor. Both are true of 0.9.34 and of nothing published yet: the newest
-release predates Live Preview, and the directory has no listing until ticket #9
-is submitted and accepted. The copy is not weakened to match today's release;
-the ordering keeps it true instead.
+README.md is the listing body, so every claim in it has to be backed by a
+published release and by the directory. When this copy was written neither
+existed, and the ordering below is what kept the copy true instead of softening
+it to match the newest release. All three steps happened, in this order:
 
-1. Merge PR #2 (Live Preview) and release 0.9.34, tracked as upyesp/epher#367.
-   Ticket #9 needs that release, and this tree's listing copy describes it.
-2. Submit the first listing (#9) with the icon (#5) and after the mobile pass
-   (#6). From acceptance on, the directory installs 0.9.34 and later versions
-   by itself, and the Install section is literally true.
-3. Do not merge this branch into a tree whose `manifest.json` is below 0.9.34,
-   and do not cut a release from it before PR #2 has merged: the README would
-then promise a feature and an install path the release does not have. A release
-below 0.9.34 also owes the reader a different Install section, which is a
-change to this branch, not a change to the workflow.
+1. PR #2 (Live Preview) merged and 0.9.34 released, tracked as
+   upyesp/epher#367.
+2. The first listing submitted and published (#9), so the directory installs
+   the current version and every later one by itself.
+3. The mobile pass (#6) followed publication: 0.9.35 on Android with Obsidian
+   1.15.1, every check green, and the mobile claim raised from "built for" to
+   "works offline on" with it.
+
+The rule that outlives the list: a claim ships when a release and the directory
+back it, and a tree whose `manifest.json` is below the version its README
+describes owes the reader a different Install section. That is a change to the
+copy, not a change to the release workflow.
 
 ## Requirements
 
@@ -403,9 +402,9 @@ Obsidian cannot run in CI, so the behaviours that need a real vault are
 checked by hand: [manual-vault-checklist.md](manual-vault-checklist.md) covers
 BRAT and manual installs, Reading view, both themes, a phone or tablet, a
 definition across two fences, a sibling re-render after an edit, a cap, a trap,
-and an uninstall that leaves the notes untouched. The desktop pass on Obsidian
-1.15.1 is recorded in the commit history; the mobile pass is tracked as issue
-#6.
+and an uninstall that leaves the notes untouched. Both passes are recorded in
+that file's verification record: 1.15.1 on Windows for the desktop, and 0.9.35
+on Android for the phone.
 
 ## Layout
 
