@@ -64,13 +64,11 @@ describe("README as the marketplace excerpt", () => {
     const sentence = /^[^.]*\./.exec(paragraph)![0];
     expect(sentence).toBe("Evaluate math inside your notes.");
     expect(sentence.length).toBeLessThanOrEqual(250);
-    // manifest.json still carries the pre-listing description; decision 1
-    // replaces it with the 123-char colon variant, an edit this ticket leaves
-    // alone. Once it lands, the README clause must match it exactly.
+    // The listing shows the manifest description under the name, so the
+    // README's opening sentence must be that description's leading clause
+    // exactly — no paraphrase, no drift.
     const { description } = JSON.parse(read("manifest.json")) as { description: string };
-    const preListing =
-      "Add math code blocks to your notes. Evaluate math code blocks and graphs inside your notes.";
-    if (description !== preListing) expect(sentence).toBe(`${description.split(":")[0]}.`);
+    expect(sentence).toBe(`${description.split(":")[0]}.`);
     expect(body).not.toMatch(/LaTeX|3D surfaces?/); // decision 2: verified-only copy
   });
 });
