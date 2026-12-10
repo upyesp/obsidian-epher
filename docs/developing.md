@@ -106,18 +106,18 @@ values again.
 
 ## Engine pin
 
-The plugin mirrors the epher train version. This tree pins engine **0.9.33**
+The plugin mirrors the epher train version. This tree pins engine **0.9.36**
 and records one sha256 per vendored file in
 [`vendor/manifest.json`](../vendor/manifest.json):
 
 | file | sha256 |
 | --- | --- |
-| `epher_hosted_bg.wasm` | `e549638cfb511ea394da78fd07059c04040ca2ecba6bca536bbed27665954ef7` |
+| `epher_hosted_bg.wasm` | `52a5433afbb10eaded3960eae11e090d4b5b20dc69024f87cd9be68bdf33665a` |
 | `epher_hosted.js` | `346abed3ff0fd2d9dfac339d85504021651f67ab719718fe9b4c643a1a333c17` |
 | `epher_hosted.d.ts` | `95ddf0b11ac393f4f0e0fa2e2b4f61f95694a7ee9a1bb41b6c0177e15fb08367` |
 | `epher_hosted_bg.wasm.d.ts` | `a685899cdd91cfb1cafe2015742d6aded37e720400d146258030fd56efd96318` |
 | `package.json` | `89c47db7851f89caec72da4f215ebc21cf1e294aeef3b45d2583562d846ab035` |
-| `epher.prism.js` | `f63722798747cfd1d44045e97109bd1642c59ec2deaa5eab0a94b17ff19cc5ff` |
+| `epher.prism.js` | `2586fcdb52fa5752a492240f12f9de52c6b3d8e8ef0542196d3229606a110662` |
 
 The version rule: the plugin version is the engine version or one of the
 next two patch digits on the same major.minor: two escapes, and a third

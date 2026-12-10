@@ -1,6 +1,6 @@
 {
   "name": "obsidian-epher",
-  "version": "0.9.35",
+  "version": "0.9.36",
   "private": true,
   "description": "Obsidian community plugin that renders epher fences in notes (ADR-0100).",
   "license": "MIT",
