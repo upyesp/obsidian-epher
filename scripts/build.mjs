@@ -12,10 +12,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
-import { fail as failCli, isFile } from "./cli.mjs";
+import { fail as failCli, isFile, readJson } from "./cli.mjs";
 import { glueFactorySource } from "./glue-factory.mjs";
 import { validateManifest } from "./manifest.mjs";
-import { checkVendor, readJson } from "./vendor-lib.mjs";
+import { checkVendor } from "./vendor-lib.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = join(ROOT, "main.js");

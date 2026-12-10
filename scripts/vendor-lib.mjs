@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { readJson } from "./cli.mjs";
 import { patchEscapeError } from "./versions.mjs";
 
 export const VENDOR_DIR = "vendor";
@@ -34,15 +35,6 @@ function sortKeys(value) {
     return out;
   }
   return value;
-}
-
-/** Read and parse a JSON file with the path in the error message. */
-export function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw new Error(`cannot read ${path}: ${error.message}`);
-  }
 }
 
 /** Every regular file under `root`, as sorted forward-slash relative paths. */

@@ -150,13 +150,13 @@ describe("pickPinDoc", () => {
         { path: "docs/developing.md", text: pin },
         { path: "README.md", text: listing },
       ]),
-    ).toBe("docs/developing.md");
+    ).toEqual({ path: "docs/developing.md", text: pin });
     expect(
       pickPinDoc([
         { path: "docs/developing.md", text: listing },
         { path: "README.md", text: pin },
       ]),
-    ).toBe("README.md");
+    ).toEqual({ path: "README.md", text: pin });
     expect(pickPinDoc([{ path: "README.md", text: listing }])).toBeNull();
   });
 });
@@ -171,11 +171,10 @@ describe("the committed docs", () => {
       text: readFileSync(join(process.cwd(), path), "utf8"),
     }));
 
-    const path = pickPinDoc(candidates);
-    expect(path).toBe("docs/developing.md");
+    const pinDoc = pickPinDoc(candidates);
+    expect(pinDoc?.path).toBe("docs/developing.md");
 
-    const doc = candidates.find((candidate) => candidate.path === path);
-    const result = syncPinSection(doc?.text ?? "", {
+    const result = syncPinSection(pinDoc?.text ?? "", {
       version: vendor.engineVersion,
       files: vendor.files,
     });

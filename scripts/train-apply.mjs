@@ -14,10 +14,10 @@
 // from the tree, so a train never has to edit a test).
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import { fail } from "./cli.mjs";
-import { patchEscapeError, parseVersion } from "./versions.mjs";
+import { fail, parseArgv, readJson } from "./cli.mjs";
+import { compareVersions, parseVersion, patchEscapeError } from "./versions.mjs";
 
 /** Write JSON the way the committed files are written: two spaces, one
  *  trailing newline, keys in their existing order. */
@@ -34,16 +34,16 @@ function json(value) {
  *
  * @param {{ plugin: { version: string }, manifest: { version: string, minAppVersion: string } }} files the parsed files
  * @param {string} version the train version
- * @param {string} [engineVersion] the engine the version must be legal against
+ * @param {string} engineVersion the engine the version must be legal against
  * @returns {{ plugin: { version: string }, manifest: { version: string, minAppVersion: string }, versions: Record<string, string> }}
  */
-export function bumpVersionFiles({ plugin, manifest }, version, engineVersion = version) {
+export function bumpVersionFiles({ plugin, manifest }, version, engineVersion) {
   const problem = patchEscapeError(version, engineVersion);
   if (problem) throw new Error(problem);
 
   const current = parseVersion(plugin.version);
   const next = parseVersion(version);
-  if (current && next && !nextIsAtLeast(next, current)) {
+  if (current && next && compareVersions(next, current) < 0) {
     throw new Error(
       `the plugin is already at ${plugin.version}; a train never writes ${version} over it`,
     );
@@ -55,17 +55,6 @@ export function bumpVersionFiles({ plugin, manifest }, version, engineVersion = 
     manifest: nextManifest,
     versions: { [version]: nextManifest.minAppVersion },
   };
-}
-
-/**
- * @param {{ major: number, minor: number, patch: number }} a
- * @param {{ major: number, minor: number, patch: number }} b
- * @returns {boolean} whether a is b or later
- */
-function nextIsAtLeast(a, b) {
-  if (a.major !== b.major) return a.major > b.major;
-  if (a.minor !== b.minor) return a.minor > b.minor;
-  return a.patch >= b.patch;
 }
 
 const PIN_HEADING = /^## Engine pin[ \t]*$/m;
@@ -83,16 +72,16 @@ const TABLE_ROW = /^(\| `([^`]+)` \| `)[0-9a-f]{64}(` \|)$/gm;
  * vendored files is a warning, not a failure: a stale doc must not block
  * a release, but the pull request has to say so.
  *
- * @param {string} readme the committed document (docs/developing.md, or the README)
+ * @param {string} doc the committed document's text (docs/developing.md, or the README)
  * @param {{ version: string, files: Record<string, string> }} pin
  * @returns {{ text: string, changed: boolean, warnings: string[] }}
  */
-export function syncPinSection(readme, { version, files }) {
+export function syncPinSection(doc, { version, files }) {
   const warnings = [];
-  const heading = PIN_HEADING.exec(readme);
+  const heading = PIN_HEADING.exec(doc);
   if (!heading) {
     return {
-      text: readme,
+      text: doc,
       changed: false,
       warnings: [
         "the committed docs have no `## Engine pin` section any more; update the released engine pin by hand",
@@ -101,9 +90,9 @@ export function syncPinSection(readme, { version, files }) {
   }
 
   const bodyStart = heading.index + heading[0].length;
-  const next = NEXT_HEADING.exec(readme.slice(bodyStart));
-  const bodyEnd = next ? bodyStart + next.index : readme.length;
-  let body = readme.slice(bodyStart, bodyEnd);
+  const next = NEXT_HEADING.exec(doc.slice(bodyStart));
+  const bodyEnd = next ? bodyStart + next.index : doc.length;
+  let body = doc.slice(bodyStart, bodyEnd);
 
   if (PINNED_VERSION.test(body)) {
     body = body.replace(PINNED_VERSION, `**${version}**`);
@@ -131,8 +120,8 @@ export function syncPinSection(readme, { version, files }) {
     }
   }
 
-  const text = readme.slice(0, bodyStart) + body + readme.slice(bodyEnd);
-  return { text, changed: text !== readme, warnings };
+  const text = doc.slice(0, bodyStart) + body + doc.slice(bodyEnd);
+  return { text, changed: text !== doc, warnings };
 }
 
 /**
@@ -140,48 +129,51 @@ export function syncPinSection(readme, { version, files }) {
  * developer docs first (the pin moved there when the README became the
  * listing body), then the README for the tree that predates the move.
  *
+ * The document comes back whole, not as a path: the caller writes its text
+ * and logs its path, and looking the candidate up again for its text is a
+ * second search for something already found.
+ *
  * @param {{ path: string, text: string }[]} candidates
- * @returns {string | null} the first path whose text has the section
+ * @returns {{ path: string, text: string } | null} the first document whose text has the section
  */
 export function pickPinDoc(candidates) {
   for (const candidate of candidates) {
-    if (PIN_HEADING.test(candidate.text)) return candidate.path;
+    if (PIN_HEADING.test(candidate.text)) return candidate;
   }
   return null;
 }
 
+const USAGE =
+  "usage: node scripts/train-apply.mjs --versions --version <x.y.z> | --docs\n\n" +
+  "  --versions  write package.json, manifest.json and versions.json on the train version\n" +
+  "  --docs      rewrite the Engine pin section of docs/developing.md (or the README)\n" +
+  "              (run after pnpm vendor, so the hashes are the new ones)";
+
 function parseArgs(argv) {
-  const args = { versions: false, docs: false, version: null };
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--versions") args.versions = true;
-    else if (arg === "--docs") args.docs = true;
-    else if (arg === "--version") {
-      args.version = argv[index + 1] ?? null;
-      index += 1;
-    } else if (arg === "--help" || arg === "-h") {
-      console.log(
-        "usage: node scripts/train-apply.mjs --versions --version <x.y.z> | --docs\n\n" +
-          "  --versions  write package.json, manifest.json and versions.json on the train version\n" +
-          "  --docs      rewrite the Engine pin section of docs/developing.md (or the README)\n" +
-          "              (run after pnpm vendor, so the hashes are the new ones)",
-      );
-      process.exit(0);
-    } else fail("train-apply", `unknown argument: ${arg} (try --help)`);
+  const { help, flags, options } = parseArgv(argv, {
+    prefix: "train-apply",
+    flags: ["--versions", "--docs"],
+    options: ["--version"],
+  });
+  if (help) {
+    console.log(USAGE);
+    return null;
   }
+
+  const args = {
+    versions: flags.has("--versions"),
+    docs: flags.has("--docs"),
+    version: options.get("--version")?.at(-1) ?? null,
+  };
   if (!args.versions && !args.docs) fail("train-apply", "nothing to do: pass --versions, --docs or both");
   if (args.versions && !args.version) fail("train-apply", "--versions needs --version <x.y.z>");
   return args;
 }
 
-function readJson(root, path) {
-  return JSON.parse(readFileSync(join(root, path), "utf8"));
-}
-
 function applyVersions(root, version) {
-  const plugin = readJson(root, "package.json");
-  const manifest = readJson(root, "manifest.json");
-  const versions = readJson(root, "versions.json");
+  const plugin = readJson(join(root, "package.json"));
+  const manifest = readJson(join(root, "manifest.json"));
+  const versions = readJson(join(root, "versions.json"));
 
   if (manifest.version !== plugin.version) {
     fail(
@@ -199,6 +191,9 @@ function applyVersions(root, version) {
 
   let bumped;
   try {
+    // The train writes the engine's own version (ADR-0100 resyncs the pair),
+    // so the rule is asked about the pair about to be committed rather than
+    // about a plugin escape the train never carries forward.
     bumped = bumpVersionFiles({ plugin, manifest }, version, version);
   } catch (error) {
     fail("train-apply", error.message);
@@ -211,46 +206,40 @@ function applyVersions(root, version) {
 }
 
 function applyDocs(root) {
-  const vendor = readJson(root, join("vendor", "manifest.json"));
-  const candidates = ["docs/developing.md", "README.md"]
-    .map((path) => join(root, path))
-    .filter((path) => existsSync(path))
-    .map((path) => ({ path, text: readFileSync(path, "utf8") }));
+  const vendor = readJson(join(root, "vendor", "manifest.json"));
+  const pinDoc = pickPinDoc(
+    ["docs/developing.md", "README.md"]
+      .map((path) => join(root, path))
+      .filter((path) => existsSync(path))
+      .map((path) => ({ path, text: readFileSync(path, "utf8") })),
+  );
 
-  const path = pickPinDoc(candidates);
-  if (!path) {
+  if (!pinDoc) {
     console.error(
       "train-apply: warning: no document carries a `## Engine pin` section; update the released engine pin by hand",
     );
     return;
   }
 
-  const readme = candidates.find((candidate) => candidate.path === path).text;
-  const result = syncPinSection(readme, { version: vendor.engineVersion, files: vendor.files });
+  const result = syncPinSection(pinDoc.text, {
+    version: vendor.engineVersion,
+    files: vendor.files,
+  });
+  const name = relative(root, pinDoc.path);
 
   if (result.changed) {
-    writeFileSync(path, result.text);
-    console.log(`train-apply: ${relative(root, path)} Engine pin is on engine ${vendor.engineVersion}`);
+    writeFileSync(pinDoc.path, result.text);
+    console.log(`train-apply: ${name} Engine pin is on engine ${vendor.engineVersion}`);
   } else {
-    console.log(
-      `train-apply: ${relative(root, path)} Engine pin already matches engine ${vendor.engineVersion}`,
-    );
+    console.log(`train-apply: ${name} Engine pin already matches engine ${vendor.engineVersion}`);
   }
   for (const warning of result.warnings) console.error(`train-apply: warning: ${warning}`);
-}
-
-/**
- * @param {string} root
- * @param {string} path
- * @returns {string} the path as the log should show it
- */
-function relative(root, path) {
-  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
 }
 
 function main() {
   const root = process.cwd();
   const args = parseArgs(process.argv.slice(2));
+  if (!args) return;
   if (args.versions) applyVersions(root, args.version);
   if (args.docs) applyDocs(root);
 }

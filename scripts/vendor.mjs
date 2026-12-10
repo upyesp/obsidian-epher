@@ -22,8 +22,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fail } from "./cli.mjs";
-import { MANIFEST_NAME, VENDOR_DIR, readJson, sha256, sortedJson, walkFiles } from "./vendor-lib.mjs";
+import { fail, readJson } from "./cli.mjs";
+import { MANIFEST_NAME, VENDOR_DIR, sha256, sortedJson, walkFiles } from "./vendor-lib.mjs";
 import { patchEscapeError } from "./versions.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));

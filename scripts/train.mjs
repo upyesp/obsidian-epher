@@ -6,11 +6,10 @@
 // import time, so the decision is unit-tested (tests/train.test.ts)
 // instead of copied into YAML.
 
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fail } from "./cli.mjs";
-import { patchEscapeError, parseVersion } from "./versions.mjs";
+import { fail, parseArgv, readJson } from "./cli.mjs";
+import { compareVersions, parseVersion, patchEscapeError } from "./versions.mjs";
 
 /**
  * The engine tags its releases `v0.9.34`; the plugin's versions are bare.
@@ -94,19 +93,12 @@ export function planTrain({
   // has to decide between an escape and waiting for the next engine tag.
   const plugin = parseVersion(pluginVersion);
   const train = parseVersion(trainVersion);
-  if (plugin && train) {
-    const ahead =
-      plugin.major > train.major ||
-      (plugin.major === train.major &&
-        (plugin.minor > train.minor ||
-          (plugin.minor === train.minor && plugin.patch > train.patch)));
-    if (ahead) {
-      return {
-        action: "refuse",
-        trainVersion,
-        reason: `the plugin is already at ${pluginVersion}, past the ${trainVersion} this engine resyncs to; publishing ${trainVersion} now would move the version line backwards`,
-      };
-    }
+  if (plugin && train && compareVersions(plugin, train) > 0) {
+    return {
+      action: "refuse",
+      trainVersion,
+      reason: `the plugin is already at ${pluginVersion}, past the ${trainVersion} this engine resyncs to; publishing ${trainVersion} now would move the version line backwards`,
+    };
   }
 
   // The computed version is checked with the one rule `pnpm vendor` and
@@ -142,40 +134,38 @@ const USAGE = `usage: node scripts/train.mjs [--check] [--engine <tag>] [--relea
                    for $GITHUB_OUTPUT, and the human-readable lines to stderr`;
 
 function parseArgs(argv) {
-  const args = { engine: null, released: [], force: false, githubOutput: false };
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--check") continue;
-    if (arg === "--force") {
-      args.force = true;
-      continue;
-    }
-    if (arg === "--github-output") {
-      args.githubOutput = true;
-      continue;
-    }
-    if (arg === "--help" || arg === "-h") {
-      console.log(USAGE);
-      process.exit(0);
-    }
-    if (arg === "--engine" || arg === "--released") {
-      const value = argv[index + 1];
-      if (!value) fail("train", `${arg} needs a value`);
-      index += 1;
-      if (arg === "--engine") args.engine = value;
-      else args.released.push(...value.split(/[\s,]+/).filter(Boolean));
-      continue;
-    }
-    fail("train", `unknown argument: ${arg} (try --help)`);
+  const { help, flags, options } = parseArgv(argv, {
+    prefix: "train",
+    flags: ["--check", "--force", "--github-output"],
+    options: ["--engine", "--released"],
+  });
+  if (help) {
+    console.log(USAGE);
+    return null;
   }
-  return args;
+
+  const engine = options.get("--engine")?.at(-1) ?? null;
+  if (engine === "") fail("train", "--engine needs a value");
+
+  return {
+    engine,
+    // An empty --released is a decision, not a mistake: this repository had
+    // no release at all until 0.9.34, and the scheduler has to plan against
+    // that. Every value is split, so `--released a,b` and a value of `""`
+    // both reach planTrain as a list.
+    released: (options.get("--released") ?? []).flatMap((value) =>
+      value.split(/[\s,]+/).filter(Boolean),
+    ),
+    force: flags.has("--force"),
+    githubOutput: flags.has("--github-output"),
+  };
 }
 
 /** The committed state the plan is made against. A package.json and a
  *  manifest.json that disagree would plan against the wrong version, so
  *  the CLI stops instead of opening a PR that check:vendor rejects. */
 export function readState(root) {
-  const read = (path) => JSON.parse(readFileSync(join(root, path), "utf8"));
+  const read = (path) => readJson(join(root, path));
   const plugin = read("package.json");
   const manifest = read("manifest.json");
   const vendor = read(join("vendor", "manifest.json"));
@@ -207,6 +197,7 @@ async function latestEngineRelease() {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (!args) return;
   const state = readState(process.cwd());
   const release = args.engine ? { tag: args.engine, url: "" } : await latestEngineRelease();
   const engineVersion = normalizeTag(release.tag);

@@ -133,9 +133,11 @@ describe("listing icon assets", () => {
     },
   );
 
-  it.each(assets)("$path is a real drawing, not a blank tile", ({ path }) => {
+  it.each(assets)("$path is a real drawing, not a blank tile", ({ path, size }) => {
     const bytes = readFileSync(join(process.cwd(), path)).length;
-    expect(bytes).toBeGreaterThan(path.includes("512") ? 4000 : 1000);
-    expect(bytes).toBeLessThan(path.includes("512") ? 120000 : 40000);
+    // One bound per declared size: a blank tile compresses to almost nothing
+    // and a photograph would blow the listing's weight budget.
+    expect(bytes).toBeGreaterThan(size >= 512 ? 4000 : 1000);
+    expect(bytes).toBeLessThan(size >= 512 ? 120000 : 40000);
   });
 });

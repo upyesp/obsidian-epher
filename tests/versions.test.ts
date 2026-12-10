@@ -6,7 +6,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PATCH_ESCAPES, patchEscapeError, parseVersion } from "../scripts/versions.mjs";
+import {
+  PATCH_ESCAPES,
+  compareVersions,
+  patchEscapeError,
+  parseVersion,
+} from "../scripts/versions.mjs";
 
 function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(join(process.cwd(), path), "utf8")) as T;
@@ -43,6 +48,22 @@ describe("patchEscapeError", () => {
     expect(parseVersion("0.9")).toBeNull();
     expect(parseVersion("v0.9.33")).toBeNull();
     expect(patchEscapeError("0.9", engine)).toContain("not x.y.z");
+  });
+});
+
+describe("compareVersions", () => {
+  /** The parsed form the scripts compare; the literal keeps the expectation
+   *  readable ("0.9.34 is above 0.9.33"), which is the whole point of a
+   *  shared comparator. */
+  const at = (version: string) => parseVersion(version)!;
+
+  it("ranks versions by major, then minor, then patch", () => {
+    expect(compareVersions(at("0.9.33"), at("0.9.33"))).toBe(0);
+    expect(compareVersions(at("0.9.34"), at("0.9.33"))).toBeGreaterThan(0);
+    expect(compareVersions(at("0.9.33"), at("0.9.34"))).toBeLessThan(0);
+    expect(compareVersions(at("0.10.0"), at("0.9.99"))).toBeGreaterThan(0);
+    expect(compareVersions(at("1.0.0"), at("0.99.99"))).toBeGreaterThan(0);
+    expect(compareVersions(at("0.10.0"), at("0.10.0"))).toBe(0);
   });
 });
 
