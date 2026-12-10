@@ -152,3 +152,44 @@
     width: 50%;
   }
 }
+
+/* Live Preview (release two): Obsidian renders a code block processor's
+   element inside its `.cm-preview-code-block.cm-embed-block.markdown-rendered`
+   widget, not in the `.el-pre` section Reading view uses. That widget
+   already resets the editor line's wrapping, but it also carries the
+   `.markdown-rendered` table rules and clips paint at its own box. Fit
+   the grid to the widget and leave Reading view on its current rules:
+   `.cm-preview-code-block` exists only in the Live Preview editor. */
+.cm-preview-code-block.cm-lang-epher .epher-block {
+  /* The editor line uses break-spaces and break-word; the grid's own
+     cells decide where their text wraps. */
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.cm-preview-code-block.cm-lang-epher .epher-grid {
+  /* `.markdown-rendered table` adds `--p-spacing` above and below the
+     table; the block's own 1em margin is the fence's spacing. */
+  margin-top: 0;
+  margin-bottom: 0;
+  /* The widget's content box is the readable line width. */
+  max-width: 100%;
+}
+
+.cm-preview-code-block.cm-lang-epher .epher-source,
+.cm-preview-code-block.cm-lang-epher .epher-value {
+  /* A theme may cap reading-view table columns and clip a `td`; the
+     grid's two columns stay free to shrink and to show a long value with
+     its expand control. */
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.cm-preview-code-block.cm-lang-epher .epher-value {
+  /* `.markdown-rendered td` uses break-spaces; the value's span and its
+     expand control keep their own wrapping. */
+  white-space: normal;
+}
