@@ -1,0 +1,478 @@
+name: Train
+
+# Watch upyesp/epher for a release and, when there is a new one, re-vendor
+# the engine, move the plugin onto that train and open a pull request.
+#
+# Why polling and not repository_dispatch: a dispatch would need a token
+# inside the engine repository and would couple its release workflow to
+# this plugin, which the epic forbids (the engine stays plugin-agnostic).
+# The release API is public, so the watch itself needs no secret at all.
+# The token in ticket #8 is needed for exactly two things: opening a pull
+# request whose pushes trigger ci.yml (a GITHUB_TOKEN-authored PR does
+# not), and dispatching release.yml.
+#
+# The decision (skip / vendor / refuse and the version) is not made here:
+# scripts/train.mjs makes it, tests/train.test.ts proves it, and this
+# workflow only carries it out.
+#
+# Release gate: TRAIN_AUTO_RELEASE, a repository variable, default unset
+# (off). While it is off, a merge to main prints the command a maintainer
+# should run instead of dispatching release.yml. Flip it after the first
+# listing is live (#9):
+#
+#   gh variable set TRAIN_AUTO_RELEASE --body true
+#
+# and back off with `gh variable delete TRAIN_AUTO_RELEASE`.
+#
+# Recovery is in docs/developing.md, section "Release train": a red PR, a
+# failed release, a missed run.
+
+on:
+  schedule:
+    # Hourly, off the hour: scheduled runs are queued under load and a few
+    # minutes of slip does not matter for a release train.
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Decide and print, but do not open a pull request"
+        type: boolean
+        default: false
+      force:
+        description: "Re-vendor even when the engine version is already vendored"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    # Only a changed manifest.json can mean a version to release; the
+    # release job below reads it and does nothing else.
+    paths: [manifest.json]
+
+permissions:
+  contents: read
+
+# One train at a time: a scheduled run must never race a release check, and
+# two runs must not both try to open the same branch.
+concurrency:
+  group: train
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    name: decide
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      train_version: ${{ steps.plan.outputs.train_version }}
+      engine_tag: ${{ steps.plan.outputs.engine_tag }}
+      engine_version: ${{ steps.plan.outputs.engine_version }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read the tags this repository already published
+        id: tags
+        run: |
+          set -euo pipefail
+          # The tags, not a release listing: release.yml creates both, and a
+          # tag is what the directory matches against manifest.json.
+          released=$(git ls-remote --tags --refs origin \
+            | awk '{print $2}' \
+            | sed 's#^refs/tags/##' \
+            | paste -sd, -)
+          echo "released=$released" >> "$GITHUB_OUTPUT"
+          echo "train: published tags: ${released:-none}"
+
+      - name: Decide
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASED: ${{ steps.tags.outputs.released }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          force_flag=""
+          if [ "${FORCE:-}" = "true" ]; then force_flag="--force"; fi
+
+          # The script prints the plan on stderr and key=value on stdout, and
+          # exits 0 for every decision: the decision is the action word, not an
+          # exit code mirrored here. A broken run still fails this step, so the
+          # Report step below always has an action to read.
+          node scripts/train.mjs --check --github-output --released "$RELEASED" $force_flag \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Report the decision
+        env:
+          ACTION: ${{ steps.plan.outputs.action }}
+          TRAIN_VERSION: ${{ steps.plan.outputs.train_version }}
+          REASON: ${{ steps.plan.outputs.reason }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          echo "::notice::train: $ACTION $TRAIN_VERSION ($REASON)"
+          {
+            echo "### Train: $ACTION ${TRAIN_VERSION}"
+            echo
+            echo "$REASON"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # A refusal is a decision, so the summary is written first and the
+          # run fails afterwards: the reason is what the person picking this up
+          # needs, and a red run is what makes sure they see it.
+          if [ "$ACTION" = "refuse" ]; then
+            echo "::error::the train refused this engine release: $REASON. See docs/developing.md, section Release train, for the two recovery paths."
+            exit 1
+          fi
+
+          if [ "$ACTION" = "vendor" ] && [ "${DRY_RUN:-}" = "true" ]; then
+            echo "::notice::dry run: the pull request was not opened"
+          fi
+
+  vendor:
+    name: re-vendor and open a pull request
+    needs: detect
+    if: needs.detect.outputs.action == 'vendor' && ! inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require the bot credential
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::EPH_TRAIN_TOKEN is empty, so no pull request is opened. A PR authored by GITHUB_TOKEN does not trigger ci.yml, and release.yml needs actions:write to be dispatched. Create the fine-grained token described in ticket #8 (upyesp/obsidian-epher#8) and store it as this repository's EPH_TRAIN_TOKEN secret."
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # The push below carries the token explicitly, so the checkout's
+          # GITHUB_TOKEN credential must not shadow it.
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Clone the engine at the release tag
+        env:
+          ENGINE_TAG: ${{ needs.detect.outputs.engine_tag }}
+        run: |
+          set -euo pipefail
+          # The engine checkout: `pnpm vendor --from` needs a local one, and
+          # nothing in this repository is written there.
+          echo "ENGINE_DIR=$RUNNER_TEMP/epher" >> "$GITHUB_ENV"
+          # upyesp/epher is public, so the clone needs no credential.
+          git clone --depth 1 --branch "$ENGINE_TAG" \
+            https://github.com/upyesp/epher.git "$RUNNER_TEMP/epher"
+          # $GITHUB_ENV applies to later steps, so read this one by path.
+          echo "train: engine $(cat "$RUNNER_TEMP/epher/VERSION") at $ENGINE_TAG"
+
+          # The release tag has to carry the hosted facade: crates/hosted and
+          # the recipe that builds crates/hosted/pkg. The 0.9.33 tag predates
+          # both (the facade landed afterwards, ADR-0100), which is why the
+          # plugin's 0.9.33 was built from a staging commit rather than the
+          # tag. Say so instead of failing inside cargo with a missing file.
+          for path in crates/hosted scripts/build-hosted-wasm.sh; do
+            if [ ! -e "$RUNNER_TEMP/epher/$path" ]; then
+              echo "::error::the engine tree at $ENGINE_TAG has no $path, so this release carries no hosted artifact to vendor. A tag cut after the hosted facade landed (ADR-0100) is the first one the train can carry; re-vendor an older release by hand from the commit the plugin was built from."
+              exit 1
+            fi
+          done
+
+      - name: Install the Rust wasm target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache the engine's build
+        uses: Swatinem/rust-cache@v2
+        with:
+          # The Rust project is the engine clone, not this repository.
+          workspaces: ${{ runner.temp }}/epher -> target
+
+      - name: Install wasm-bindgen
+        run: |
+          set -euo pipefail
+          # The pin is the engine's own resolution (hosted.yml installs
+          # 0.2.127 today): read from the clone's Cargo.lock rather than
+          # copied here, so an engine-side bump cannot leave this job
+          # installing a CLI that scripts/build-hosted-wasm.sh then
+          # rejects. That script checks the installed version against the
+          # same lock, so the pin is enforced twice.
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; if ($1 == "version") { gsub(/"/, "", $3); print $3; exit } }' "$ENGINE_DIR/Cargo.lock")
+          if [ -z "$version" ]; then
+            echo "::error::$ENGINE_DIR/Cargo.lock has no wasm-bindgen version to pin against"
+            exit 1
+          fi
+          target=x86_64-unknown-linux-musl
+          tarball="wasm-bindgen-${version}-${target}.tar.gz"
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/$tarball" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${tarball}"
+          tar --extract --gzip --file "$RUNNER_TEMP/$tarball" --directory "$RUNNER_TEMP"
+          # GITHUB_PATH applies to later steps; check this one by path.
+          "$RUNNER_TEMP/wasm-bindgen-${version}-${target}/wasm-bindgen" --version
+          echo "$RUNNER_TEMP/wasm-bindgen-${version}-${target}" >> "$GITHUB_PATH"
+
+      - name: Build the hosted artifact
+        run: |
+          set -euo pipefail
+          # crates/hosted/pkg is not committed in the engine repository, so
+          # the artifact is built here with the engine's own recipe (cargo
+          # build for wasm32-unknown-unknown, wasm-bindgen --target web,
+          # then its Node smoke test).
+          "$ENGINE_DIR/scripts/build-hosted-wasm.sh"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bump to the train version
+        env:
+          TRAIN_VERSION: ${{ needs.detect.outputs.train_version }}
+        run: node scripts/train-apply.mjs --versions --version "$TRAIN_VERSION"
+
+      - name: Vendor the engine
+        run: pnpm vendor --from "$ENGINE_DIR"
+
+      - name: Write the engine pin into the docs
+        run: node scripts/train-apply.mjs --docs
+
+      - name: Check the tree the pull request will carry
+        run: |
+          set -euo pipefail
+          # The same checks ci.yml runs, in one command, so an obviously broken
+          # train never reaches a pull request. main.js is gitignored; the build
+          # here is the artifact smoke test.
+          pnpm verify
+          pnpm build
+
+      - name: Push the branch and open the pull request
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          TRAIN_VERSION: ${{ needs.detect.outputs.train_version }}
+          ENGINE_TAG: ${{ needs.detect.outputs.engine_tag }}
+          ENGINE_VERSION: ${{ needs.detect.outputs.engine_version }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$TOKEN"
+          branch="train/$TRAIN_VERSION"
+
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "::notice::$branch already exists. Merge or close it, then dispatch this workflow with force to refresh it."
+            exit 0
+          fi
+
+          git config user.name "epher train"
+          git config user.email "train@epher.org"
+          git checkout -b "$branch"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "::notice::nothing to commit: the tree already carries engine $TRAIN_VERSION"
+            exit 0
+          fi
+          git commit -m "Train: re-vendor engine $TRAIN_VERSION"
+
+          # Push as the bot: a GITHUB_TOKEN-authored push does not trigger
+          # ci.yml. The credential travels in a header, never in the URL, so
+          # it cannot end up in the remote's configuration or an error.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=$header" push origin "HEAD:refs/heads/$branch"
+
+          body=$(mktemp)
+          {
+            echo "Source: epher release [$ENGINE_TAG](https://github.com/upyesp/epher/releases/tag/$ENGINE_TAG)."
+            echo
+            echo "The train re-vendored engine \`$ENGINE_VERSION\` and moved the plugin to \`$TRAIN_VERSION\`: a train resyncs plugin and engine (ADR-0100), so no patch escape is carried forward."
+            echo
+            echo "\`crates/hosted/pkg\` is not committed in the engine repository, so the artifact was built in this run with the engine's \`scripts/build-hosted-wasm.sh\`."
+            echo
+            echo "Vendored files and their sha256 (\`vendor/manifest.json\`):"
+            echo
+            echo '```'
+            node -e 'for (const [path, hash] of Object.entries(require("./vendor/manifest.json").files)) console.log(hash + "  " + path)'
+            echo '```'
+            echo
+            echo "Opened by \`.github/workflows/train.yml\` at commit $(git rev-parse HEAD)."
+          } > "$body"
+
+          GH_TOKEN="$TOKEN" gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "Train: re-vendor engine $TRAIN_VERSION" \
+            --body-file "$body"
+
+  release:
+    name: cut the plugin release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Require main to still be at this commit
+        id: head
+        run: |
+          set -euo pipefail
+          # release.yml reads manifest.json at main's HEAD when it is
+          # dispatched, not at this commit: if another merge landed in
+          # between, the newer push's run is the one that should release,
+          # and this one stands down instead of releasing the wrong version.
+          git fetch --quiet origin main
+          head=$(git rev-parse origin/main)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main moved to $head after this push; the run for that commit decides the release"
+          fi
+
+      - name: Read the manifest version
+        id: version
+        if: steps.head.outputs.current == 'true'
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "train: main now carries manifest version $version"
+
+      # Ticket #7 step 4. `main` has no branch protection, so "CI must be green"
+      # is advisory unless the one automatic release path checks it here. Only
+      # the dispatch below can publish without a person reading the log, so
+      # only that path is gated; settings are never changed from CI.
+      - name: Require a green CI run for this commit
+        if: steps.head.outputs.current == 'true' && vars.TRAIN_AUTO_RELEASE == 'true'
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then
+            echo "::error::TRAIN_AUTO_RELEASE is on but EPH_TRAIN_TOKEN is empty, so ci.yml cannot be read. Create the token from ticket #8, or delete the variable to keep the release manual."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          # Every ci.yml run in the last 20 for this commit, not just the
+          # newest: a re-run or a cancelled sibling must not be read as green.
+          counts=$(GH_TOKEN="$TOKEN" gh run list \
+            --workflow ci.yml \
+            --commit "$COMMIT" \
+            --limit 20 \
+            --json conclusion,headSha \
+            --jq "[.[] | select(.headSha == \"$COMMIT\")] | \"\\(length) \\([.[] | select(.conclusion != \"success\")] | length)\"")
+          read -r runs failing <<< "$counts"
+          echo "train: ci.yml for ${COMMIT:0:7}: $runs run(s), $failing not green"
+
+          if [ "$runs" -eq 0 ]; then
+            echo "::error::ci.yml has no run for $COMMIT, so nothing proves this commit passes the checks. Push it again or dispatch ci.yml for it, then re-run the train."
+            exit 1
+          fi
+          if [ "$failing" -ne 0 ]; then
+            echo "::error::ci.yml is not green for $COMMIT ($failing of $runs runs failed, were cancelled or never finished), so release.yml was not dispatched. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml."
+            exit 1
+          fi
+
+      - name: Dispatch release.yml, or say what to run
+        if: steps.head.outputs.current == 'true'
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          AUTO: ${{ vars.TRAIN_AUTO_RELEASE }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [ "$AUTO" != "true" ]; then
+            echo "::notice::TRAIN_AUTO_RELEASE is not 'true', so nothing was dispatched. To release $VERSION now, run: gh workflow run release.yml --ref main"
+            {
+              echo "### Train: release not dispatched"
+              echo
+              echo "\`TRAIN_AUTO_RELEASE\` is off. Release $VERSION by hand:"
+              echo
+              echo '```'
+              echo "gh workflow run release.yml --ref main"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -z "$TOKEN" ]; then
+            echo "::error::TRAIN_AUTO_RELEASE is on but EPH_TRAIN_TOKEN is empty, so release.yml cannot be dispatched. Create the token from ticket #8, or delete the variable to keep the release manual."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          GH_TOKEN="$TOKEN" gh workflow run release.yml --ref main
+
+          # The dispatch returns no run id, so find the run it created at this
+          # commit, then wait for it: the point of this job is to know whether
+          # the release landed, not to fire and forget.
+          run=""
+          for _ in $(seq 1 30); do
+            run=$(GH_TOKEN="$TOKEN" gh run list \
+              --workflow release.yml \
+              --branch main \
+              --event workflow_dispatch \
+              --limit 20 \
+              --json databaseId,headSha \
+              --jq "[.[] | select(.headSha == \"$GITHUB_SHA\")][0].databaseId" || true)
+            if [ -n "$run" ] && [ "$run" != "null" ]; then break; fi
+            sleep 10
+          done
+          if [ -z "$run" ] || [ "$run" = "null" ]; then
+            echo "::error::the dispatched release run did not appear within five minutes; check actions for $GITHUB_SHA"
+            exit 1
+          fi
+
+          GH_TOKEN="$TOKEN" gh run watch "$run" --exit-status
+
+      # Ticket #7 step 6. The directory matches main's manifest version to a
+      # release tag and installs exactly three files, so a green release run is
+      # not the outcome this job is for: these two assertions are.
+      - name: Verify the release landed
+        if: steps.head.outputs.current == 'true' && vars.TRAIN_AUTO_RELEASE == 'true'
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # Half one: the tag has to equal manifest.json at main's HEAD, or the
+          # directory has no tag to match the version it reads.
+          git fetch --quiet origin main
+          head_version=$(git show origin/main:manifest.json \
+            | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+          if [ "$head_version" != "$VERSION" ]; then
+            echo "::error::release $VERSION was published, but manifest.json at origin/main HEAD says $head_version. The directory matches main's manifest version to a release tag, so $VERSION will not be picked up: fix the manifest on main (or publish $head_version) before the next train."
+            exit 1
+          fi
+
+          # Half two: the release has to carry exactly the three files the
+          # installer writes into the vault, no more and no less.
+          if ! assets=$(GH_TOKEN="$TOKEN" gh release view "$VERSION" \
+            --json assets --jq '[.assets[].name] | sort | join(",")' 2>/dev/null); then
+            echo "::error::the release run finished green but no GitHub release named $VERSION exists. The directory picks up releases, not tags: check the release run and publish it."
+            exit 1
+          fi
+          if [ "$assets" != "main.js,manifest.json,styles.css" ]; then
+            echo "::error::release $VERSION carries [$assets], not [main.js,manifest.json,styles.css]. Obsidian's installer reads exactly those three files, so this release cannot be installed; delete the release and its tag and dispatch release.yml again."
+            exit 1
+          fi
+
+          echo "train: verified $VERSION: main's manifest matches the tag and the release carries exactly the three installed files"

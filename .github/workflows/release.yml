@@ -66,14 +66,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check the vendored engine
-        run: pnpm check:vendor
-
-      - name: Type-check
-        run: pnpm typecheck
-
-      - name: Test
-        run: pnpm test
+      - name: Check the vendored engine, the types and the tests
+        run: pnpm verify
 
       - name: Package the release
         run: pnpm package

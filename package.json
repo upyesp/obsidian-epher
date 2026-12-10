@@ -13,7 +13,10 @@
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "check:vendor": "node scripts/check-vendor.mjs",
+    "verify": "pnpm check:vendor && pnpm typecheck && pnpm test",
     "vendor": "node scripts/vendor.mjs",
+    "train:check": "node scripts/train.mjs --check",
+    "train:apply": "node scripts/train-apply.mjs",
     "typecheck": "tsc --noEmit",
     "package": "node scripts/build.mjs && node scripts/package.mjs"
   },

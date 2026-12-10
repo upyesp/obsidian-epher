@@ -19,6 +19,25 @@ export function parseVersion(version) {
 }
 
 /**
+ * Order two parsed versions the way the release line does: by major, then
+ * minor, then patch. The train (is this engine past the plugin?), the
+ * version bump (would this move the line backwards?) and the escape rule's
+ * callers all rank versions, so they ask this one comparator instead of each
+ * inlining its own three-way comparison.
+ *
+ * @param {{ major: number, minor: number, patch: number }} a
+ * @param {{ major: number, minor: number, patch: number }} b
+ * @returns {number} below zero when a is older than b, zero when they are the
+ *   same version, above zero when a is newer
+ */
+export function compareVersions(a, b) {
+  for (const part of ["major", "minor", "patch"]) {
+    if (a[part] !== b[part]) return a[part] < b[part] ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
  * Check the patch-escape rule: the plugin version is the engine version
  * or one of the next two patches on the same major.minor (engine 0.9.33
  * allows plugin 0.9.33, 0.9.34 and 0.9.35).
