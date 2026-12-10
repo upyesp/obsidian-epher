@@ -141,6 +141,7 @@ pnpm check:vendor     # recompute every sha256, fail on drift
 pnpm typecheck        # tsc --noEmit over src/, tests/ and vitest.config.mts
 pnpm test             # vitest: renderer, caps, matcher, engine, decode, versions, manifest
 pnpm build            # write main.js with the engine inlined
+pnpm train:check      # what the release train would do about the latest engine release
 pnpm package          # build, then write dist/ with exactly the three files
 ```
 
@@ -164,6 +165,10 @@ fails the build rather than the vault.
 anything else. `dist/` is gitignored; the release attaches exactly it.
 
 ### Updating the engine
+
+The hourly train does this for you and opens a pull request
+([docs/train.md](docs/train.md)); this is the manual path, and the one to
+use when a train leg fails.
 
 ```sh
 # in the epher checkout, build the hosted artifact at the new train version
