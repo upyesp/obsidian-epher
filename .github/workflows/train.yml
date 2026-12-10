@@ -315,14 +315,33 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
+      - name: Require main to still be at this commit
+        id: head
+        run: |
+          set -euo pipefail
+          # release.yml reads manifest.json at main's HEAD when it is
+          # dispatched, not at this commit: if another merge landed in
+          # between, the newer push's run is the one that should release,
+          # and this one stands down instead of releasing the wrong version.
+          git fetch --quiet origin main
+          head=$(git rev-parse origin/main)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main moved to $head after this push; the run for that commit decides the release"
+          fi
+
       - name: Read the manifest version
         id: version
+        if: steps.head.outputs.current == 'true'
         run: |
           version=$(node -p "require('./manifest.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "train: main now carries manifest version $version"
 
       - name: Dispatch release.yml, or say what to run
+        if: steps.head.outputs.current == 'true'
         env:
           TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
           AUTO: ${{ vars.TRAIN_AUTO_RELEASE }}
