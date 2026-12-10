@@ -11,11 +11,17 @@ import { describe, expect, it } from "vitest";
 const readJson = <T>(path: string): T =>
   JSON.parse(readFileSync(join(process.cwd(), path), "utf8")) as T;
 
-/** One patch past the vendored engine: a release the train has not carried
- *  yet, whichever version this tree is on. */
+/** A release this tree could carry: one patch past the vendored engine,
+ *  except when the plugin's own escapes have already moved ahead of that
+ *  (the review-fix releases do), where the plugin's version is the target
+ *  the train resyncs to. Either way the decision is `vendor`, not a
+ *  version line that would run backwards. */
 const vendored = readJson<{ engineVersion: string }>("vendor/manifest.json").engineVersion;
+const plugin = readJson<{ version: string }>("manifest.json").version;
 const [major, minor, patch] = vendored.split(".").map(Number) as [number, number, number];
-const nextEngine = `${major}.${minor}.${patch + 1}`;
+const onePatchOn = `${major}.${minor}.${patch + 1}`;
+const pluginPatch = Number(plugin.split(".")[2]);
+const nextEngine = pluginPatch > patch + 1 ? plugin : onePatchOn;
 
 function plan(...args: string[]) {
   const run = spawnSync(process.execPath, ["scripts/train.mjs", "--check", ...args], {
