@@ -180,7 +180,20 @@ jobs:
           # upyesp/epher is public, so the clone needs no credential.
           git clone --depth 1 --branch "$ENGINE_TAG" \
             https://github.com/upyesp/epher.git "$RUNNER_TEMP/epher"
-          echo "train: engine $(cat "$ENGINE_DIR/VERSION") at $ENGINE_TAG"
+          # $GITHUB_ENV applies to later steps, so read this one by path.
+          echo "train: engine $(cat "$RUNNER_TEMP/epher/VERSION") at $ENGINE_TAG"
+
+          # The release tag has to carry the hosted facade: crates/hosted and
+          # the recipe that builds crates/hosted/pkg. The 0.9.33 tag predates
+          # both (the facade landed afterwards, ADR-0100), which is why the
+          # plugin's 0.9.33 was built from a staging commit rather than the
+          # tag. Say so instead of failing inside cargo with a missing file.
+          for path in crates/hosted scripts/build-hosted-wasm.sh; do
+            if [ ! -e "$RUNNER_TEMP/epher/$path" ]; then
+              echo "::error::the engine tree at $ENGINE_TAG has no $path, so this release carries no hosted artifact to vendor. A tag cut after the hosted facade landed (ADR-0100) is the first one the train can carry; re-vendor an older release by hand from the commit the plugin was built from."
+              exit 1
+            fi
+          done
 
       - name: Install the Rust wasm target
         uses: dtolnay/rust-toolchain@stable
@@ -237,7 +250,7 @@ jobs:
       - name: Vendor the engine
         run: pnpm vendor --from "$ENGINE_DIR"
 
-      - name: Write the README pin
+      - name: Write the engine pin into the docs
         run: node scripts/train-apply.mjs --docs
 
       - name: Check the tree the pull request will carry

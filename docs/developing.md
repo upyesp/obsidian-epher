@@ -231,6 +231,15 @@ gh variable delete TRAIN_AUTO_RELEASE --repo upyesp/obsidian-epher
 
 ### When a leg fails
 
+**The tag has no hosted facade.** The train needs `crates/hosted` and
+`scripts/build-hosted-wasm.sh` in the released tree, because `crates/hosted/pkg`
+is not committed. `v0.9.33` predates both — the facade landed after that
+release, which is why this plugin's 0.9.33 was built from a staging commit — so
+the train stops at the clone with a message naming the missing path instead of
+failing inside cargo. The first tag cut after the facade landed is the first one
+the train can carry; an older release is re-vendored by hand from the commit the
+plugin was built from, as [Updating the engine](#updating-the-engine) describes.
+
 **The plan refused.** Read the reason in the run summary. A pre-release needs
 nothing; the next final release trains. A backwards resync means the plugin
 already published a version past the engine's new one: either wait for the next
