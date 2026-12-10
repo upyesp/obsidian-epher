@@ -117,12 +117,13 @@ The plugin mirrors the epher train version. This tree pins engine
 | `package.json` | `89c47db7851f89caec72da4f215ebc21cf1e294aeef3b45d2583562d846ab035` |
 | `epher.prism.js` | `f63722798747cfd1d44045e97109bd1642c59ec2deaa5eab0a94b17ff19cc5ff` |
 
-The version rule: the plugin version is the engine version or the next
-two patch digits on the same major.minor, so engine 0.9.33 accepts plugin
-0.9.33, 0.9.34 and 0.9.35, and refuses 0.9.36 or a different train. A
-plugin-only fix may use an escape; the next train resyncs the pair.
-`pnpm vendor` and `pnpm check:vendor` both apply the rule, so a mirror is
-checked, not remembered.
+The version rule: the plugin version is the engine version or one of the
+next two patch digits on the same major.minor — two escapes, and a third
+patch or another train is refused. A plugin-only fix may use an escape;
+the next train resyncs the pair. `pnpm vendor` and `pnpm check:vendor`
+both apply the rule, so a mirror is checked, not remembered. (No version
+number appears in this paragraph on purpose: the train rewrites the pin
+above it, and prose that repeats a version goes stale on every release.)
 
 The artifact comes from the epher repository's `crates/hosted/pkg`, built by
 `scripts/build-hosted-wasm.sh`; the Prism grammar is
