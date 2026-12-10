@@ -99,7 +99,7 @@ export function renderBlock({
     const sourceCell = doc.createElement("td");
     sourceCell.className = "epher-source";
     sourceCell.id = `${prefix}-source-${index}`;
-    sourceCell.innerHTML = highlight(line);
+    appendHighlighted(doc, sourceCell, highlight(line));
     row.append(sourceCell);
 
     const valueCell = doc.createElement("td");
@@ -122,6 +122,21 @@ export function renderBlock({
   }
 
   return block;
+}
+
+/** Put one line's highlighted markup in its cell without handing the
+ *  string to an HTML sink on the live document. The highlighter's output
+ *  is parsed in an inert document and only its nodes are imported, the
+ *  same way a graph's SVG is; a script element in the string is dropped
+ *  first, so nothing in the markup can run. */
+function appendHighlighted(doc: Document, cell: HTMLElement, html: string): void {
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  for (const script of Array.from(parsed.querySelectorAll("script"))) script.remove();
+  const fragment = doc.createDocumentFragment();
+  for (const node of Array.from(parsed.body.childNodes)) {
+    fragment.append(doc.importNode(node, true));
+  }
+  cell.append(fragment);
 }
 
 /** The longest value label shown whole; a longer one is truncated behind

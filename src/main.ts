@@ -12,13 +12,13 @@ import {
   TFile,
   loadPrism,
 } from "obsidian";
-import type { App, MarkdownPostProcessorContext, MarkdownView } from "obsidian";
+import { MarkdownView, type App, type MarkdownPostProcessorContext } from "obsidian";
 import grammar from "../vendor/epher.prism.js";
 import { capMessage } from "./caps";
 import { createEngine, type AnalysisPayload, type Engine } from "./engine";
 import { decodeBase64Gzip } from "./inline";
 import { matchPaneEntries } from "./match";
-import { renderBlock, type BlockMessage, type FenceEntry } from "./render";
+import { renderBlock, type BlockMessage } from "./render";
 import { wasmBase64 } from "virtual:engine-inline";
 
 /** How long a note waits after a modification before it is re-analyzed:
@@ -235,7 +235,7 @@ export default class EpherPlugin extends Plugin {
    *  source mode both report `source`; Reading view reports `preview`,
    *  so the vault read is its fallback. */
   private markdownViewFor(path: string): MarkdownView | null {
-    const active = this.app.workspace.activeLeaf?.view as MarkdownView | undefined;
+    const active = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (active?.file?.path === path && active.getMode() === "source" && active.editor) {
       return active;
     }
