@@ -257,12 +257,10 @@ jobs:
       - name: Check the tree the pull request will carry
         run: |
           set -euo pipefail
-          # The same checks ci.yml runs, so an obviously broken train never
-          # reaches a pull request. main.js is gitignored; the build here is
-          # the artifact smoke test.
-          pnpm check:vendor
-          pnpm typecheck
-          pnpm test
+          # The same checks ci.yml runs, in one command, so an obviously broken
+          # train never reaches a pull request. main.js is gitignored; the build
+          # here is the artifact smoke test.
+          pnpm verify
           pnpm build
 
       - name: Push the branch and open the pull request
@@ -354,6 +352,43 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "train: main now carries manifest version $version"
 
+      # Ticket #7 step 4. `main` has no branch protection, so "CI must be green"
+      # is advisory unless the one automatic release path checks it here. Only
+      # the dispatch below can publish without a person reading the log, so
+      # only that path is gated; settings are never changed from CI.
+      - name: Require a green CI run for this commit
+        if: steps.head.outputs.current == 'true' && vars.TRAIN_AUTO_RELEASE == 'true'
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then
+            echo "::error::TRAIN_AUTO_RELEASE is on but EPH_TRAIN_TOKEN is empty, so ci.yml cannot be read. Create the token from ticket #8, or delete the variable to keep the release manual."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          # Every ci.yml run in the last 20 for this commit, not just the
+          # newest: a re-run or a cancelled sibling must not be read as green.
+          counts=$(GH_TOKEN="$TOKEN" gh run list \
+            --workflow ci.yml \
+            --commit "$COMMIT" \
+            --limit 20 \
+            --json conclusion,headSha \
+            --jq "[.[] | select(.headSha == \"$COMMIT\")] | \"\\(length) \\([.[] | select(.conclusion != \"success\")] | length)\"")
+          read -r runs failing <<< "$counts"
+          echo "train: ci.yml for ${COMMIT:0:7}: $runs run(s), $failing not green"
+
+          if [ "$runs" -eq 0 ]; then
+            echo "::error::ci.yml has no run for $COMMIT, so nothing proves this commit passes the checks. Push it again or dispatch ci.yml for it, then re-run the train."
+            exit 1
+          fi
+          if [ "$failing" -ne 0 ]; then
+            echo "::error::ci.yml is not green for $COMMIT ($failing of $runs runs failed, were cancelled or never finished), so release.yml was not dispatched. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml."
+            exit 1
+          fi
+
       - name: Dispatch release.yml, or say what to run
         if: steps.head.outputs.current == 'true'
         env:
@@ -406,3 +441,38 @@ jobs:
           fi
 
           GH_TOKEN="$TOKEN" gh run watch "$run" --exit-status
+
+      # Ticket #7 step 6. The directory matches main's manifest version to a
+      # release tag and installs exactly three files, so a green release run is
+      # not the outcome this job is for: these two assertions are.
+      - name: Verify the release landed
+        if: steps.head.outputs.current == 'true' && vars.TRAIN_AUTO_RELEASE == 'true'
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # Half one: the tag has to equal manifest.json at main's HEAD, or the
+          # directory has no tag to match the version it reads.
+          git fetch --quiet origin main
+          head_version=$(git show origin/main:manifest.json \
+            | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+          if [ "$head_version" != "$VERSION" ]; then
+            echo "::error::release $VERSION was published, but manifest.json at origin/main HEAD says $head_version. The directory matches main's manifest version to a release tag, so $VERSION will not be picked up: fix the manifest on main (or publish $head_version) before the next train."
+            exit 1
+          fi
+
+          # Half two: the release has to carry exactly the three files the
+          # installer writes into the vault, no more and no less.
+          if ! assets=$(GH_TOKEN="$TOKEN" gh release view "$VERSION" \
+            --json assets --jq '[.assets[].name] | sort | join(",")' 2>/dev/null); then
+            echo "::error::the release run finished green but no GitHub release named $VERSION exists. The directory picks up releases, not tags: check the release run and publish it."
+            exit 1
+          fi
+          if [ "$assets" != "main.js,manifest.json,styles.css" ]; then
+            echo "::error::release $VERSION carries [$assets], not [main.js,manifest.json,styles.css]. Obsidian's installer reads exactly those three files, so this release cannot be installed; delete the release and its tag and dispatch release.yml again."
+            exit 1
+          fi
+
+          echo "train: verified $VERSION: main's manifest matches the tag and the release carries exactly the three installed files"

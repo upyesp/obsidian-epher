@@ -230,6 +230,25 @@ back to manual releases:
 gh variable delete TRAIN_AUTO_RELEASE --repo upyesp/obsidian-epher
 ```
 
+### What the release leg asserts
+
+Two checks turn ticket #7's gate and verify steps into something the workflow
+enforces rather than something a maintainer remembers. Neither changes
+repository settings: `main` has no branch protection, and this workflow does
+not add any.
+
+- **Before the dispatch:** every `ci.yml` run for the pushed commit has to be
+green (at least one run, and none failed, cancelled or unfinished). Only the
+automatic path is gated, the one `TRAIN_AUTO_RELEASE` turns on; while the
+variable is unset the run prints the command for a person, who reads the checks
+themselves. A red or missing CI run stops the job with the run URL, and
+`release.yml` is never dispatched.
+- **After `release.yml` finishes:** the job asserts the two facts the directory
+depends on instead of trusting the green run. `manifest.json` at `main` HEAD
+must equal the released version, and the GitHub release must carry exactly
+`main.js`, `manifest.json` and `styles.css`. Either failure names what is wrong
+and what to do about it.
+
 ### When a leg fails
 
 **The tag has no hosted facade.** The train needs `crates/hosted` and
@@ -270,6 +289,12 @@ released version cannot be re-released) followed by another merge. While
 gh workflow run release.yml --ref main
 gh run watch
 ```
+
+**The verification failed.** The release exists but the directory will not
+pick it up. Either `main`'s manifest names another version than the release tag
+(publish the release for `main`'s version, or fix the manifest and release
+again), or the release does not carry exactly the three installed files (delete
+the release and its tag, fix `pnpm package`, dispatch `release.yml` again).
 
 **A run was missed.** Nothing is lost: the hourly poll compares the latest
 engine release with the vendored version, so a missed hour is caught by the
