@@ -68,17 +68,18 @@ describe("planTrain: refused", () => {
     }
   });
 
-  it("refuses a resync that would move the plugin version backwards", () => {
-    // The plugin already spent both escapes (0.9.35 released) and the
-    // engine now releases the version in between: mirroring it would
-    // publish 0.9.34 after 0.9.35.
+  it("skips a resync that would move the plugin version backwards", () => {
+    // The plugin already spent an escape (0.9.35 released) and the engine
+    // now releases the version in between: mirroring it would publish
+    // 0.9.34 after 0.9.35. Nothing is broken, so the run says so and
+    // waits instead of failing every hour until the engine catches up.
     const plan = planTrain(
       state({ engineVersion: "0.9.34", pluginVersion: "0.9.35", releasedVersions: ["0.9.35"] }),
     );
 
-    expect(plan.action).toBe("refuse");
+    expect(plan.action).toBe("skip");
     expect(plan.reason).toContain("0.9.35");
-    expect(plan.reason).toContain("backwards");
+    expect(plan.reason).toContain("ahead of engine 0.9.34");
   });
 
   it("refuses a committed pair outside the version rule, naming the rule's reason", () => {

@@ -216,15 +216,17 @@ scripts/train-apply.mjs`; their decisions and rewrites are unit-tested in
 
 The decision, from `scripts/train.mjs`:
 
-- **skip**: the engine release is the vendored one, or the version it would
-  publish already has a tag or release.
+- **skip**: the engine release is the vendored one, the version it would
+  publish already has a tag or release, or the plugin already sits ahead of
+  the engine release (the state after a review-fix release spent an escape).
+  The last case names both ways forward: wait for an engine release that
+  reaches the plugin's version, or vendor by hand and keep the version.
 - **vendor**: the engine release is new, so re-vendor it and move the plugin
   to the engine's version (a train resyncs the pair; a patch escape is spent,
   not carried forward: ADR-0100).
-- **refuse**: the engine release has no bare `x.y.z` version, the committed
-  pair is outside ADR-0100's version rule, or the resync would move the
-  plugin's version line backwards. A refusal fails the run on purpose: it
-  needs a person, not another hour.
+- **refuse**: the engine release has no bare `x.y.z` version, or the committed
+  pair is outside ADR-0100's version rule. A refusal fails the run on purpose:
+  it needs a person, not another hour.
 
 A train opens one pull request, `Train: re-vendor engine x.y.z`, against
 `main`. CI has to be green and a maintainer has to merge it. That is the point
@@ -290,10 +292,15 @@ the train can carry; an older release is re-vendored by hand from the commit the
 plugin was built from, as [Updating the engine](#updating-the-engine) describes.
 
 **The plan refused.** Read the reason in the run summary. A pre-release needs
-nothing; the next final release trains. A backwards resync means the plugin
-already published a version past the engine's new one: either wait for the next
-engine patch, or bump the plugin by hand within the escape window and vendor it
+nothing; the next final release trains. A committed pair outside the escape
+window needs a person: bump the plugin by hand within the window and vendor it
 as [Updating the engine](#updating-the-engine) describes.
+
+**The plan skipped because the plugin is ahead.** The plugin published a
+version past the engine's new one (normal after a review fix). Nothing is
+wrong and nothing runs. Either wait for an engine release that reaches the
+plugin's version, or vendor the engine by hand and keep the plugin version,
+which ADR-0100 allows for up to two patches.
 
 **The PR is red.** The vendoring leg runs `check:vendor`, `typecheck`, `test`
 and `build` before it commits, so a red PR usually means the engine itself
