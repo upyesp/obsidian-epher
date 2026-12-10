@@ -97,12 +97,13 @@ and records one sha256 per vendored file in
 | `package.json` | `89c47db7851f89caec72da4f215ebc21cf1e294aeef3b45d2583562d846ab035` |
 | `epher.prism.js` | `f63722798747cfd1d44045e97109bd1642c59ec2deaa5eab0a94b17ff19cc5ff` |
 
-The version rule: the plugin version is the engine version or the next two
-patch digits on the same major.minor, so engine 0.9.33 accepts plugin 0.9.33,
-0.9.34 and 0.9.35, and refuses 0.9.36 or a different train. A plugin-only fix
-may use an escape; the next train resyncs the pair. `pnpm vendor` and
-`pnpm check:vendor` both apply the rule, so a mirror is checked, not
-remembered.
+The version rule: the plugin version is the engine version or one of the
+next two patch digits on the same major.minor — two escapes, and a third
+patch or another train is refused. A plugin-only fix may use an escape; the
+next train resyncs the pair. `pnpm vendor` and `pnpm check:vendor` both
+apply the rule, so a mirror is checked, not remembered. (No version number
+appears in this paragraph on purpose: the release train rewrites the pin
+above it, and prose that repeats a version goes stale on every release.)
 
 The artifact comes from the epher repository's `crates/hosted/pkg`, built by
 `scripts/build-hosted-wasm.sh`; the Prism grammar is
@@ -118,6 +119,7 @@ pnpm check:vendor     # recompute every sha256, fail on drift
 pnpm typecheck        # tsc --noEmit over src/, tests/ and vitest.config.mts
 pnpm test             # vitest: renderer, caps, matcher, engine, decode, versions, manifest, README
 pnpm build            # write main.js with the engine inlined
+pnpm train:check      # what the release train would do about the latest engine release
 pnpm package          # build, then write dist/ with exactly the three files
 ```
 
@@ -147,6 +149,10 @@ runs install, `check:vendor`, `typecheck`, `test` and `build` on every push to
 
 ### Updating the engine
 
+The hourly train does this for you and opens a pull request (see
+[Release train](#release-train) below); this is the manual path, and the one
+to use when a train leg fails.
+
 ```sh
 # in the epher checkout, build the hosted artifact at the new train version
 scripts/build-hosted-wasm.sh
@@ -161,6 +167,126 @@ by more than the two allowed patch escapes, stages the files, writes the sorted
 manifest with no timestamps, and replaces `vendor/`. It also prints every
 sha256. `pnpm check:vendor` fails when any file, hash, engine version or
 fixture pair drifts.
+
+## Release train
+
+When the [epher](https://github.com/upyesp/epher) engine publishes a release,
+this repository re-vendors it and moves the plugin onto that train. Nothing in
+the engine repository knows about the plugin: `.github/workflows/train.yml`
+polls the public release API instead of asking the engine to call home. The
+commands behind it are `pnpm train:check` and `node
+scripts/train-apply.mjs`; their decisions and rewrites are unit-tested in
+`tests/train.test.ts` and `tests/train-apply.test.ts`.
+
+### What runs when
+
+| trigger | what happens |
+| --- | --- |
+| `schedule`, hourly at :17 | `detect` decides; if the answer is `vendor`, the same run builds and opens the pull request |
+| `workflow_dispatch` | the same, with `dry_run` (decide and stop) and `force` (re-vendor an engine version that is already vendored) |
+| `push` to `main` changing `manifest.json` | `release` either dispatches `release.yml` or prints the command a maintainer should run |
+
+The decision, from `scripts/train.mjs`:
+
+- **skip** — the engine release is the vendored one, or the version it would
+  publish already has a tag or release.
+- **vendor** — the engine release is new, so re-vendor it and move the plugin
+  to the engine's version (a train resyncs the pair; a patch escape is spent,
+  not carried forward — ADR-0100).
+- **refuse** — the engine release has no bare `x.y.z` version, or the resync
+  would move the plugin's version line backwards. A refusal fails the run on
+  purpose: it needs a person, not another hour.
+
+A train opens one pull request, `Train: re-vendor engine x.y.z`, against
+`main`. CI has to be green and a maintainer has to merge it. That is the point
+of the pull request: the artifact changes, so its hashes, its fixtures and
+`main.js` are reviewed like any other change.
+
+### Activating it
+
+Two repository settings, both created by hand (neither lives in the tree):
+
+```
+# ticket #8: fine-grained PAT with contents + pull requests + actions write
+gh secret set EPH_TRAIN_TOKEN --repo upyesp/obsidian-epher
+
+# optional, default off: let a merge to main cut the release itself
+gh variable set TRAIN_AUTO_RELEASE --body true --repo upyesp/obsidian-epher
+```
+
+`EPH_TRAIN_TOKEN` is required for the pull request leg. A pull request opened
+with the built-in `GITHUB_TOKEN` does not trigger `ci.yml`, so the train would
+open a PR that never runs its checks. The same token dispatches `release.yml`,
+because a workflow cannot dispatch another workflow with the read-only default
+token.
+
+`TRAIN_AUTO_RELEASE` stays unset until the first listing is live (ticket #9).
+While it is unset, a merge to `main` prints `gh workflow run release.yml
+--ref main` in the run summary and does nothing else. Delete the variable to go
+back to manual releases:
+
+```
+gh variable delete TRAIN_AUTO_RELEASE --repo upyesp/obsidian-epher
+```
+
+### When a leg fails
+
+**The tag has no hosted facade.** The train needs `crates/hosted` and
+`scripts/build-hosted-wasm.sh` in the released tree, because `crates/hosted/pkg`
+is not committed. `v0.9.33` predates both — the facade landed after that
+release, which is why this plugin's 0.9.33 was built from a staging commit — so
+the train stops at the clone with a message naming the missing path instead of
+failing inside cargo. The first tag cut after the facade landed is the first one
+the train can carry; an older release is re-vendored by hand from the commit the
+plugin was built from, as [Updating the engine](#updating-the-engine) describes.
+
+**The plan refused.** Read the reason in the run summary. A pre-release needs
+nothing; the next final release trains. A backwards resync means the plugin
+already published a version past the engine's new one: either wait for the next
+engine patch, or bump the plugin by hand within the escape window and vendor it
+as [Updating the engine](#updating-the-engine) describes.
+
+**The PR is red.** The vendoring leg runs `check:vendor`, `typecheck`, `test`
+and `build` before it commits, so a red PR usually means the engine itself
+changed shape: a fixture the plugin pins was renamed, or the glue's exports
+moved. Fix it on the branch like any other change — the train does not retry a
+branch that already exists. Once it is merged by hand, later trains pick up
+from the new vendored version.
+
+**The branch already exists.** Close or merge it, then re-run with `force`:
+
+```
+gh workflow run train.yml --ref main -f force=true
+```
+
+**The release failed.** `release.yml` refuses a ref that is not `main`, a
+version whose tag or release already exists, and any vendor or test failure.
+Read that run's log; the usual fix is a corrected version in `manifest.json` (a
+released version cannot be re-released) followed by another merge. While
+`TRAIN_AUTO_RELEASE` is off, dispatch it by hand:
+
+```
+gh workflow run release.yml --ref main
+gh run watch
+```
+
+**A run was missed.** Nothing is lost: the hourly poll compares the latest
+engine release with the vendored version, so a missed hour is caught by the
+next one. Dispatch the workflow to skip the wait.
+
+**The pin section warns.** `train-apply --docs` warns when the `## Engine pin`
+section is gone or a row disagrees with `vendor/manifest.json`. Fix the doc in
+the PR. A stale doc must not block a release, but it must not land silently
+either.
+
+### What the train does not do
+
+- It does not touch the engine repository, its workflows, or its release
+  process.
+- It does not run the mobile checklist (ticket #6) or re-submit the plugin: the
+  community directory picks up a new GitHub release by itself.
+- It does not merge its own PR. Auto-merge is a policy decision for later, not
+  a switch in this workflow.
 
 ## What ships
 

@@ -32,10 +32,17 @@ releases are cut by maintainers through the manual release workflow.
 
 ## Engine updates
 
-The vendored engine is pinned: `scripts/versions.mjs` records which plugin
-versions each engine release supports. After an epher release, re-vendor
-(`pnpm vendor`), confirm `pnpm check:vendor` passes, and bump the plugin
-version so the pin stays true.
+A new epher release is normally picked up by the train: an hourly workflow
+re-vendors the engine, bumps the plugin onto that train and opens a pull
+request for review. See [Release train](./docs/developing.md#release-train) for
+what runs when, the credential and variable it needs, and what to do when a
+leg fails.
+
+The manual path stays available. The vendored engine is pinned:
+`scripts/versions.mjs` records which plugin versions each engine release
+supports. After an epher release, re-vendor (`pnpm vendor`), confirm
+`pnpm check:vendor` passes, and bump the plugin version so the pin stays
+true.
 
 ## Before you open a PR
 
