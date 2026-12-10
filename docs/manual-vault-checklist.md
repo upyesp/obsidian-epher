@@ -5,8 +5,8 @@ on the build machine and cannot run in CI, so a human runs these steps in
 a real vault. Each check is a box; record the Obsidian version, the
 platform and the plugin version beside a failure.
 
-The plugin version is 0.9.34 and the vendored engine reports 0.9.33: the
-first patch escape. The three installed files are `main.js`,
+The plugin version is 0.9.35 and the vendored engine reports 0.9.33: the
+second and last patch escape. The three installed files are `main.js`,
 `manifest.json` and `styles.css`.
 
 ## Verification record
@@ -30,6 +30,14 @@ first patch escape. The three installed files are `main.js`,
   `ab2818ac9f7afc138ec6eba8aa9311fcfff8a6d1f6df6c56b229c0630d4254f6`,
   built locally on Node 26. The CI Node 22 rebuild differs only in the
   gzip stream; the decompressed wasm is byte-identical.
+- 2026-12-10: mobile pass, Android, Obsidian 1.15.1. Plugin 0.9.35
+  installed from the Community plugins browser *inside Obsidian*, which
+  also confirms the directory's daily catalogue sync. Every section 14
+  check passed: Reading view and Live Preview render values and graphs,
+  the grid returns after the cursor leaves a fence, tapping a grid shows
+  its source, the grid fits the screen, settings shows **epher** with the
+  Automatic evaluation switch, and evaluation works offline. Device model
+  and Android version were not recorded.
 
 ## 0. Prepare a throwaway vault
 
@@ -350,8 +358,9 @@ Phone or tablet:
 ## 14. Mobile
 
 - [ ] Sync or copy `basics.md` and `graph.md` to a phone or tablet with
-      Obsidian 1.4.0 or newer, and install the same three files (BRAT is
-      easiest).
+      Obsidian 1.4.0 or newer, and install epher there (the community
+      plugins listing is easiest now; BRAT or a copy of the three files
+      also work).
 - [ ] Reading view renders values and graphs on the device.
 - [ ] Live Preview renders values and graphs on the device; the grid
       returns after the cursor leaves a fence.

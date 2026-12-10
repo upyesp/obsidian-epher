@@ -7,7 +7,7 @@ place: values beside their statements, graphs under theirs, diagnostics on the
 line that caused them. Every fence in a note shares one script, so a
 definition in one fence serves every later fence. The engine is WebAssembly
 inlined in the plugin itself (no network, no process, no per-platform binary),
-so it runs offline, built for desktop and mobile.
+so it works offline on desktop and mobile.
 
 ## Values beside every statement
 
@@ -57,12 +57,11 @@ Every `epher` fence in a note compiles into a single script. Define a function
 or a constant in one fence, use it in the next. Editing a note re-evaluates
 its fences together, so changing a definition refreshes its siblings.
 
-## Offline, built for desktop and mobile
+## Offline on desktop and mobile
 
 The math engine is a WebAssembly build of [epher](https://epher.org) inlined
 into the plugin. Evaluation happens inside Obsidian: there is no network call,
-no helper process, and no binary to download per platform. Built for desktop
-and mobile, in light and dark themes:
+no helper process, and no binary to download per platform. Runs on desktop and mobile, in light and dark themes:
 
 ![The graphs note in Obsidian's dark theme](docs/listing/screenshots/epher-dark-theme.png)
 
