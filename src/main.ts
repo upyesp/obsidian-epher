@@ -530,8 +530,9 @@ class EpherSettingTab extends PluginSettingTab {
   }
 
   /** Obsidian 1.13+ renders a setting from these definitions, and settings
-   *  search finds it there. The tab below still draws the row by hand
-   *  because `minAppVersion` is 1.4.0: older versions never call this. */
+   *  search finds it there. The tab below still draws the row by hand: the
+   *  definitions are additive, so an app that never calls them keeps the
+   *  hand-drawn row. The declared floor travels with ADR-0002. */
   override getSettingDefinitions(): SettingDefinitionItem[] {
     return epherSettingDefinitions();
   }

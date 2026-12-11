@@ -18,40 +18,70 @@ const manifest = { id: "epher", version: "0.9.33", minAppVersion: "1.4.0" };
 const versions = { "0.9.33": "1.4.0" };
 
 describe("bumpVersionFiles", () => {
-  it("moves package.json, manifest.json and versions.json onto the train version", () => {
-    const bumped = bumpVersionFiles({ plugin, manifest }, "0.9.34", "0.9.34");
+  it("moves package.json and manifest.json onto the train version and upserts the mapping", () => {
+    const bumped = bumpVersionFiles({ plugin, manifest, versions }, "0.9.34", "0.9.34");
 
     expect(bumped.plugin.version).toBe("0.9.34");
     expect(bumped.manifest.version).toBe("0.9.34");
     expect(bumped.manifest.minAppVersion).toBe("1.4.0");
-    expect(bumped.versions).toEqual({ "0.9.34": "1.4.0" });
-    // The committed versions.json holds one entry (tests/versions.test.ts
-    // pins that shape): a train replaces it rather than accumulating.
-    expect(Object.keys(bumped.versions)).toEqual(["0.9.34"]);
+    // versions.json is cumulative (ADR-0002): earlier releases keep their
+    // entries so an app below the current floor can still resolve them,
+    // and the train version's mapping is upserted over any re-drive.
+    expect(bumped.versions).toEqual({ "0.9.33": "1.4.0", "0.9.34": "1.4.0" });
   });
 
   it("leaves the caller's objects alone", () => {
-    bumpVersionFiles({ plugin, manifest }, "0.9.34", "0.9.34");
+    bumpVersionFiles({ plugin, manifest, versions }, "0.9.34", "0.9.34");
 
     expect(plugin.version).toBe("0.9.33");
     expect(manifest.version).toBe("0.9.33");
     expect(versions).toEqual({ "0.9.33": "1.4.0" });
   });
 
+  it("keeps the floor when no minAppVersion is passed", () => {
+    const bumped = bumpVersionFiles({ plugin, manifest, versions }, "0.9.34", "0.9.34");
+
+    expect(bumped.manifest.minAppVersion).toBe("1.4.0");
+    expect(bumped.versions["0.9.34"]).toBe("1.4.0");
+  });
+
+  it("writes a raised floor and its mapping together", () => {
+    const bumped = bumpVersionFiles({ plugin, manifest, versions }, "0.9.34", "0.9.34", "1.13.0");
+
+    expect(bumped.manifest.minAppVersion).toBe("1.13.0");
+    expect(bumped.versions).toEqual({ "0.9.33": "1.4.0", "0.9.34": "1.13.0" });
+  });
+
   it("refuses to write a version below the one already committed", () => {
-    expect(() => bumpVersionFiles({ plugin, manifest }, "0.9.32", "0.9.32")).toThrow(
+    expect(() => bumpVersionFiles({ plugin, manifest, versions }, "0.9.32", "0.9.32")).toThrow(
       /already at 0.9.33/,
     );
   });
 
+  it("refuses a committed mapping newer than the train version", () => {
+    const future = { "0.9.35": "1.4.0" };
+
+    expect(() => bumpVersionFiles({ plugin, manifest, versions: future }, "0.9.34", "0.9.34")).toThrow(
+      /not below the train version/,
+    );
+  });
+
+  it("refuses a versions.json key that is not a version", () => {
+    const typo = { latest: "1.4.0" };
+
+    expect(() => bumpVersionFiles({ plugin, manifest, versions: typo }, "0.9.34", "0.9.34")).toThrow(
+      /not below the train version/,
+    );
+  });
+
   it("refuses a version the release rule forbids", () => {
-    expect(() => bumpVersionFiles({ plugin, manifest }, "0.9.36", "0.9.33")).toThrow(
+    expect(() => bumpVersionFiles({ plugin, manifest, versions }, "0.9.36", "0.9.33")).toThrow(
       /at most 2/,
     );
-    expect(() => bumpVersionFiles({ plugin, manifest }, "0.10.33", "0.9.33")).toThrow(
+    expect(() => bumpVersionFiles({ plugin, manifest, versions }, "0.10.33", "0.9.33")).toThrow(
       /major\.minor/,
     );
-    expect(() => bumpVersionFiles({ plugin, manifest }, "0.9", "0.9.33")).toThrow(
+    expect(() => bumpVersionFiles({ plugin, manifest, versions }, "0.9", "0.9.33")).toThrow(
       /x\.y\.z/,
     );
   });

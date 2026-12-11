@@ -28,16 +28,22 @@ function json(value) {
 /**
  * The release contract's three version files, on one version (ADR-0100:
  * a train resyncs the pair, so the plugin takes the engine's version).
- * `versions.json` maps the version to `minAppVersion`, which a train does
- * not change; the committed file holds exactly one entry and
- * tests/versions.test.ts pins that shape.
+ * `versions.json` maps plugin versions to the minimum Obsidian version
+ * each one needs (ADR-0002): a train upserts the train version's mapping
+ * and keeps the earlier entries, so an app below the current floor can
+ * still resolve the last release it meets. A committed entry newer than
+ * the train version is refused: a train never carries a mapping for a
+ * release that has not happened. `minAppVersion` is left alone unless
+ * `minAppVersion` is passed, which raises the declared floor in the same
+ * write that bumps the version, so manifest and mapping cannot disagree.
  *
- * @param {{ plugin: { version: string }, manifest: { version: string, minAppVersion: string } }} files the parsed files
+ * @param {{ plugin: { version: string }, manifest: { version: string, minAppVersion: string }, versions?: Record<string, string> }} files the parsed files
  * @param {string} version the train version
  * @param {string} engineVersion the engine the version must be legal against
+ * @param {string | null} [minAppVersion] the new declared floor, when the train raises it
  * @returns {{ plugin: { version: string }, manifest: { version: string, minAppVersion: string }, versions: Record<string, string> }}
  */
-export function bumpVersionFiles({ plugin, manifest }, version, engineVersion) {
+export function bumpVersionFiles({ plugin, manifest, versions = {} }, version, engineVersion, minAppVersion = null) {
   const problem = patchEscapeError(version, engineVersion);
   if (problem) throw new Error(problem);
 
@@ -49,11 +55,29 @@ export function bumpVersionFiles({ plugin, manifest }, version, engineVersion) {
     );
   }
 
-  const nextManifest = { ...manifest, version };
+  // patchEscapeError above has already refused a version that is not
+  // x.y.z, so `next` parses whenever it is set.
+  const stale = Object.keys(versions).filter((key) => {
+    const parsed = parseVersion(key);
+    return !parsed || (next && compareVersions(parsed, next) > 0);
+  });
+  if (stale.length > 0) {
+    throw new Error(
+      `versions.json maps ${stale.join(", ")}, which is not below the train version ${version}; drop the entry or train the version it belongs to`,
+    );
+  }
+
+  const nextManifest = {
+    ...manifest,
+    version,
+    ...(minAppVersion ? { minAppVersion } : {}),
+  };
   return {
     plugin: { ...plugin, version },
     manifest: nextManifest,
-    versions: { [version]: nextManifest.minAppVersion },
+    // Earlier entries keep their keys and their order; the train version's
+    // mapping is upserted, so a re-drive of the same train is a no-op here.
+    versions: { ...versions, [version]: nextManifest.minAppVersion },
   };
 }
 
@@ -144,8 +168,10 @@ export function pickPinDoc(candidates) {
 }
 
 const USAGE =
-  "usage: node scripts/train-apply.mjs --versions --version <x.y.z> | --docs\n\n" +
+  "usage: node scripts/train-apply.mjs --versions --version <x.y.z> [--min-app-version <x.y.z>] | --docs\n\n" +
   "  --versions  write package.json, manifest.json and versions.json on the train version\n" +
+  "  --min-app-version <x.y.z>  raise manifest.json's floor in the same write; use it the\n" +
+  "              one train that declares a new minimum Obsidian version (ADR-0002)\n" +
   "  --docs      rewrite the Engine pin section of docs/developing.md (or the README)\n" +
   "              (run after pnpm vendor, so the hashes are the new ones)";
 
@@ -153,7 +179,7 @@ function parseArgs(argv) {
   const { help, flags, options } = parseArgv(argv, {
     prefix: "train-apply",
     flags: ["--versions", "--docs"],
-    options: ["--version"],
+    options: ["--version", "--min-app-version"],
   });
   if (help) {
     console.log(USAGE);
@@ -164,13 +190,15 @@ function parseArgs(argv) {
     versions: flags.has("--versions"),
     docs: flags.has("--docs"),
     version: options.get("--version")?.at(-1) ?? null,
+    minAppVersion: options.get("--min-app-version")?.at(-1) ?? null,
   };
   if (!args.versions && !args.docs) fail("train-apply", "nothing to do: pass --versions, --docs or both");
   if (args.versions && !args.version) fail("train-apply", "--versions needs --version <x.y.z>");
+  if (args.minAppVersion && !args.versions) fail("train-apply", "--min-app-version travels with --versions");
   return args;
 }
 
-function applyVersions(root, version) {
+function applyVersions(root, version, minAppVersion) {
   const plugin = readJson(join(root, "package.json"));
   const manifest = readJson(join(root, "manifest.json"));
   const versions = readJson(join(root, "versions.json"));
@@ -181,20 +209,13 @@ function applyVersions(root, version) {
       `package.json is ${plugin.version}, manifest.json is ${manifest.version}; they must agree before a train`,
     );
   }
-  const other = Object.keys(versions).filter((key) => key !== manifest.version);
-  if (other.length > 0) {
-    fail(
-      "train-apply",
-      `versions.json carries ${other.join(", ")} as well as ${manifest.version}; the committed shape is one entry, fix it before training`,
-    );
-  }
 
   let bumped;
   try {
     // The train writes the engine's own version (ADR-0100 resyncs the pair),
     // so the rule is asked about the pair about to be committed rather than
     // about a plugin escape the train never carries forward.
-    bumped = bumpVersionFiles({ plugin, manifest }, version, version);
+    bumped = bumpVersionFiles({ plugin, manifest, versions }, version, version, minAppVersion);
   } catch (error) {
     fail("train-apply", error.message);
   }
@@ -202,7 +223,8 @@ function applyVersions(root, version) {
   writeFileSync(join(root, "package.json"), json(bumped.plugin));
   writeFileSync(join(root, "manifest.json"), json(bumped.manifest));
   writeFileSync(join(root, "versions.json"), json(bumped.versions));
-  console.log(`train-apply: package.json, manifest.json and versions.json are on ${version}`);
+  const floor = minAppVersion ? `, minAppVersion ${minAppVersion}` : "";
+  console.log(`train-apply: package.json, manifest.json and versions.json are on ${version}${floor}`);
 }
 
 function applyDocs(root) {
@@ -240,7 +262,7 @@ function main() {
   const root = process.cwd();
   const args = parseArgs(process.argv.slice(2));
   if (!args) return;
-  if (args.versions) applyVersions(root, args.version);
+  if (args.versions) applyVersions(root, args.version, args.minAppVersion);
   if (args.docs) applyDocs(root);
 }
 

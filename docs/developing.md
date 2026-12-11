@@ -418,8 +418,9 @@ on Android for the phone.
 
 ## Lint deviations
 
-The directory's review runs a lint pass and reports warnings, none of which
-block publication. The source fixes what can be fixed and records the rest:
+The directory's review runs a lint pass over each release. Warnings do not
+block publication; errors do. The source fixes what can be fixed, errors
+are cleared at the manifest rather than waived, and the rest is recorded:
 
 - `prefer-create-el` in `src/render.ts` is deliberate. The renderer builds
   plain DOM from the `Document` it is given instead of Obsidian's `createEl`
@@ -430,10 +431,14 @@ block publication. The source fixes what can be fixed and records the rest:
 - The useless escapes in the vendored `epher.prism.js` are fixed in
   upyesp/epher. The copy here picks the fix up at the next re-vendor, because
   `check:vendor` refuses an edited copy, and that re-vendor needs a release.
-- Settings search (`getSettingDefinitions`, Obsidian 1.13+), the two CSS
-  feature notes and the release attestation are fixed in the source, not
-  waived. Settings search is gated by version: older Obsidian never calls the
-  definitions, and the tab still draws the row by hand for them.
+- Settings search (`getSettingDefinitions`, Obsidian 1.13+) is an error, not
+  a warning: `no-unsupported-api` rejects any use of an API newer than the
+  declared `minAppVersion`, however it is gated at runtime. The 0.9.36
+  review failed on it (2026-12-11). The answer is declaring the floor the
+  source needs: `minAppVersion` rises to 1.13.0 with the next train
+  (ADR-0002), and until that release lands, 0.9.36 stays the release the
+  directory flags. The two CSS feature notes and the release attestation
+  are fixed in the source, not waived.
 
 ## Layout
 
