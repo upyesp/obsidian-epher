@@ -38,7 +38,7 @@ copy, not a change to the release workflow.
 
 ## Requirements
 
-Obsidian 1.4.0 or newer, on desktop or mobile. The plugin decodes its inlined
+Obsidian 1.13.0 or newer, on desktop or mobile. The plugin decodes its inlined
 engine with fflate's synchronous gunzip and initializes it with WebAssembly, so
 it asks the platform for no newer API: an iPhone or iPad on any iOS Obsidian
 supports can start the engine.
@@ -106,13 +106,13 @@ values again.
 
 ## Engine pin
 
-The plugin mirrors the epher train version. This tree pins engine **0.9.36**
+The plugin mirrors the epher train version. This tree pins engine **0.9.37**
 and records one sha256 per vendored file in
 [`vendor/manifest.json`](../vendor/manifest.json):
 
 | file | sha256 |
 | --- | --- |
-| `epher_hosted_bg.wasm` | `52a5433afbb10eaded3960eae11e090d4b5b20dc69024f87cd9be68bdf33665a` |
+| `epher_hosted_bg.wasm` | `edc356a9b24ea1616cf4effcf7d25dce2107e90428f540e0507f5e6e0968692c` |
 | `epher_hosted.js` | `346abed3ff0fd2d9dfac339d85504021651f67ab719718fe9b4c643a1a333c17` |
 | `epher_hosted.d.ts` | `95ddf0b11ac393f4f0e0fa2e2b4f61f95694a7ee9a1bb41b6c0177e15fb08367` |
 | `epher_hosted_bg.wasm.d.ts` | `a685899cdd91cfb1cafe2015742d6aded37e720400d146258030fd56efd96318` |
@@ -357,7 +357,7 @@ release assets are exactly the three files Obsidian installs:
 | file | what it is |
 | --- | --- |
 | `main.js` | the bundle, with the gzipped engine inlined |
-| `manifest.json` | id `epher`, version, `minAppVersion` 1.4.0 |
+| `manifest.json` | id `epher`, version, `minAppVersion` 1.13.0 |
 | `styles.css` | the table, values, diagnostics, graphs, expand control and cap line |
 
 `.github/workflows/release.yml` is dispatched by hand from `main` (the train

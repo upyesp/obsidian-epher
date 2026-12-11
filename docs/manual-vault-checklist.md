@@ -45,7 +45,7 @@ Use a vault that does not hold work you care about, or a copy of one. The
 plugin writes nothing into notes; the settings live in
 `.obsidian/plugins/epher/data.json`.
 
-- [ ] Obsidian is 1.4.0 or newer (Settings > About).
+- [ ] Obsidian is 1.13.0 or newer (Settings > About).
 - [ ] The vault has no older epher plugin folder.
 
 ## 1. Install with BRAT
@@ -358,7 +358,7 @@ Phone or tablet:
 ## 14. Mobile
 
 - [ ] Sync or copy `basics.md` and `graph.md` to a phone or tablet with
-      Obsidian 1.4.0 or newer, and install epher there (the community
+      Obsidian 1.13.0 or newer, and install epher there (the community
       plugins listing is easiest now; BRAT or a copy of the three files
       also work).
 - [ ] Reading view renders values and graphs on the device.

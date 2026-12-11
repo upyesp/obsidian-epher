@@ -1,10 +1,10 @@
 {
-  "engineVersion": "0.9.36",
+  "engineVersion": "0.9.37",
   "files": {
     "epher.prism.js": "2586fcdb52fa5752a492240f12f9de52c6b3d8e8ef0542196d3229606a110662",
     "epher_hosted.d.ts": "95ddf0b11ac393f4f0e0fa2e2b4f61f95694a7ee9a1bb41b6c0177e15fb08367",
     "epher_hosted.js": "346abed3ff0fd2d9dfac339d85504021651f67ab719718fe9b4c643a1a333c17",
-    "epher_hosted_bg.wasm": "52a5433afbb10eaded3960eae11e090d4b5b20dc69024f87cd9be68bdf33665a",
+    "epher_hosted_bg.wasm": "edc356a9b24ea1616cf4effcf7d25dce2107e90428f540e0507f5e6e0968692c",
     "epher_hosted_bg.wasm.d.ts": "a685899cdd91cfb1cafe2015742d6aded37e720400d146258030fd56efd96318",
     "fixtures/capped-statements.json": "da2dfa791700046485a8bdbd702d684185178aefdcb09f08e577e713ee062bc4",
     "fixtures/capped-statements.md": "b513f60e3fa5d699fc66d74492d4b7b5ab3c9783ca80831209c3b57fc78ab7d8",
