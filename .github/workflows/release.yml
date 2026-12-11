@@ -26,6 +26,10 @@ permissions:
   # identity and writes the attestation store record.
   id-token: write
   attestations: write
+  # For the sweep at the end of this job: deleting a workflow run is an
+  # actions:write call, and the first release after ADR-0001 failed its
+  # sweep on "Resource not accessible by integration" without it.
+  actions: write
 
 jobs:
   release:
