@@ -209,7 +209,7 @@ scripts/train-apply.mjs`; their decisions and rewrites are unit-tested in
 
 | trigger | what happens |
 | --- | --- |
-| `schedule`, hourly at :17 | `detect` decides; if the answer is `vendor`, the same run builds and opens the pull request |
+| `schedule`, hourly at :17 | `detect` decides; if the answer is `vendor`, the same run builds, opens the pull request and, when `TRAIN_AUTO_MERGE` is on, watches its CI and merges it |
 | `workflow_dispatch` | the same, with `dry_run` (decide and stop) and `force` (re-vendor an engine version that is already vendored) |
 | `push` to `main` changing `manifest.json` | `release` either dispatches `release.yml` or prints the command a maintainer should run |
 
@@ -228,9 +228,15 @@ The decision, from `scripts/train.mjs`:
   it needs a person, not another hour.
 
 A train opens one pull request, `Train: re-vendor engine x.y.z`, against
-`main`. CI has to be green and a maintainer has to merge it. That is the point
-of the pull request: the artifact changes, so its hashes, its fixtures and
-`main.js` are reviewed like any other change.
+`main`. When `TRAIN_AUTO_MERGE` is on (ADR-0003), the same run watches
+`ci.yml` on the pull request's head commit and merges it when green, so
+an engine release reaches a plugin release with no person in the path.
+What replaces a reviewer's read of the diff is the evidence CI already
+collects: the rewrites are unit-tested, every vendored file is pinned by
+the sha256 manifest `pnpm check:vendor` verifies, and the release leg
+re-asserts the directory contract after publishing. A red run leaves the
+pull request open for a maintainer and names the failure; unsetting
+`TRAIN_AUTO_MERGE` returns to manual merges for every later train.
 
 ### Activating it
 
@@ -240,13 +246,17 @@ Two repository settings, both created by hand (neither lives in the tree):
 # ticket #8: fine-grained PAT with contents + pull requests + actions write
 gh secret set EPH_TRAIN_TOKEN --repo upyesp/obsidian-epher
 
+# optional, default off: let the train merge its own pull request (ADR-0003)
+gh variable set TRAIN_AUTO_MERGE --body true --repo upyesp/obsidian-epher
+
 # optional, default off: let a merge to main cut the release itself
 gh variable set TRAIN_AUTO_RELEASE --body true --repo upyesp/obsidian-epher
 ```
 
-`EPH_TRAIN_TOKEN` is required for the pull request leg. A pull request opened
-with the built-in `GITHUB_TOKEN` does not trigger `ci.yml`, so the train would
-open a PR that never runs its checks. The same token dispatches `release.yml`,
+`EPH_TRAIN_TOKEN` is required for the pull request leg, the auto-merge leg
+and the dispatch: a pull request or merge authored by the built-in
+`GITHUB_TOKEN` triggers no workflows, so the merge push would start neither
+`ci.yml` nor the release job. The same token dispatches `release.yml`,
 because a workflow cannot dispatch another workflow with the read-only default
 token, and reads the `ci.yml` runs for the merged commit before dispatching,
 which is the `actions: read` half of the `actions: write` the dispatch needs.
@@ -268,11 +278,15 @@ repository settings: `main` has no branch protection, and this workflow does
 not add any.
 
 - **Before the dispatch:** every `ci.yml` run for the pushed commit has to be
-green (at least one run, and none failed, cancelled or unfinished). Only the
-automatic path is gated, the one `TRAIN_AUTO_RELEASE` turns on; while the
-variable is unset the run prints the command for a person, who reads the checks
-themselves. A red or missing CI run stops the job with the run URL, and
-`release.yml` is never dispatched.
+green (at least one run, and none failed, cancelled or unfinished). The
+merge push starts `ci.yml` and this job together, so the gate waits
+(three minutes for the run to appear, then the run to completion) before
+applying the rule; a single list call here raced the checks it read and
+failed the 0.9.38 release job (ADR-0003). Only the automatic path is gated,
+the one `TRAIN_AUTO_RELEASE` turns on; while the variable is unset the run
+prints the command for a person, who reads the checks themselves. A red or
+missing CI run stops the job with the run URL, and `release.yml` is never
+dispatched.
 - **After `release.yml` finishes:** the job asserts the two facts the directory
 depends on instead of trusting the green run. `manifest.json` at `main` HEAD
 must equal the released version, and the GitHub release must carry exactly

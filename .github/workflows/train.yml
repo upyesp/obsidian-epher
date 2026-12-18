@@ -15,14 +15,22 @@ name: Train
 # scripts/train.mjs makes it, tests/train.test.ts proves it, and this
 # workflow only carries it out.
 #
-# Release gate: TRAIN_AUTO_RELEASE, a repository variable, default unset
-# (off). While it is off, a merge to main prints the command a maintainer
-# should run instead of dispatching release.yml. Flip it after the first
-# listing is live (#9):
+# Two repository variables decide how far the train runs unattended, both
+# default unset (off). Flip each by hand after the state it gates is trusted
+# (ADR-0003 records the decision and the evidence):
+#
+#   TRAIN_AUTO_MERGE   the pull request this run opens is merged automatically
+#                      once ci.yml is green on its head commit; unset it and
+#                      the pull request waits for a maintainer again
+#
+#   gh variable set TRAIN_AUTO_MERGE --body true
+#
+#   TRAIN_AUTO_RELEASE a merge to main dispatches release.yml itself, instead
+#                      of printing the command a maintainer should run
 #
 #   gh variable set TRAIN_AUTO_RELEASE --body true
 #
-# and back off with `gh variable delete TRAIN_AUTO_RELEASE`.
+# and back off with `gh variable delete <name>`.
 #
 # Recovery is in docs/developing.md, section "Release train": a red PR, a
 # failed release, a missed run.
@@ -264,6 +272,7 @@ jobs:
           pnpm build
 
       - name: Push the branch and open the pull request
+        id: pr
         env:
           TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
           TRAIN_VERSION: ${{ needs.detect.outputs.train_version }}
@@ -312,11 +321,68 @@ jobs:
             echo "Opened by \`.github/workflows/train.yml\` at commit $(git rev-parse HEAD)."
           } > "$body"
 
-          GH_TOKEN="$TOKEN" gh pr create \
+          pr_url=$(GH_TOKEN="$TOKEN" gh pr create \
             --base main \
             --head "$branch" \
             --title "Train: re-vendor engine $TRAIN_VERSION" \
-            --body-file "$body"
+            --body-file "$body")
+          echo "number=$(basename "$pr_url")" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Watch the pull request's CI, then merge it
+        # ADR-0003. The manual merge was issue #7's planned learning period,
+        # and it closed with three green manual trains (#17, #20, #22) and a
+        # live listing (#9). What replaces the human is the same evidence CI
+        # already collects: the rewrites are unit-tested, the vendored files
+        # are pinned by the sha256 manifest `pnpm check:vendor` verifies, and
+        # the release job re-asserts the directory contract after publishing.
+        # This step runs only for the pull request this run just opened, so
+        # nothing else can reach it, and TRAIN_AUTO_MERGE is the kill switch:
+        # unset the variable and the next pull request waits for a person.
+        if: vars.TRAIN_AUTO_MERGE == 'true' && steps.pr.outputs.number != ''
+        env:
+          TOKEN: ${{ secrets.EPH_TRAIN_TOKEN }}
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.pr.outputs.sha }}
+          BRANCH: train/${{ needs.detect.outputs.train_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ]; then
+            echo "::error::TRAIN_AUTO_MERGE is on but EPH_TRAIN_TOKEN is empty, so ci.yml cannot be watched and the pull request cannot be merged. Create the token from ticket #8, or delete the variable to go back to manual merges."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+
+          # ci.yml runs on every pull_request, so the run for this head
+          # commit exists by the time create returned; give the API a few
+          # minutes of slack before concluding it never started.
+          run=""
+          for _ in $(seq 1 20); do
+            run=$(GH_TOKEN="$TOKEN" gh run list \
+              --workflow ci.yml \
+              --commit "$SHA" \
+              --limit 20 \
+              --json databaseId,headSha \
+              --jq "[.[] | select(.headSha == \"$SHA\")][0].databaseId" || true)
+            if [ -n "$run" ] && [ "$run" != "null" ]; then break; fi
+            sleep 15
+          done
+          if [ -z "$run" ] || [ "$run" = "null" ]; then
+            echo "::error::ci.yml never started for $SHA within five minutes; the pull request stays open for a maintainer: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR"
+            exit 1
+          fi
+
+          if ! GH_TOKEN="$TOKEN" gh run watch "$run" --exit-status; then
+            echo "::error::ci.yml is red on the train pull request, so it stays open for a maintainer: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR"
+            exit 1
+          fi
+
+          # Merge as the bot, never as GITHUB_TOKEN: the merge push has to
+          # start ci.yml and the release job below, and a merge authored by
+          # the workflow's own token would start neither (the same reason
+          # the pull request itself is bot-authored, ticket #8).
+          GH_TOKEN="$TOKEN" gh pr merge "$BRANCH" --merge
+          echo "::notice::train pull request #$PR merged; the release job takes it from here"
 
   release:
     name: cut the plugin release
@@ -369,8 +435,35 @@ jobs:
           fi
           echo "::add-mask::$TOKEN"
 
-          # Every ci.yml run in the last 20 for this commit, not just the
-          # newest: a re-run or a cancelled sibling must not be read as green.
+          # The merge push starts ci.yml and this job at the same moment, so
+          # one list call races the checks it reads: on the 0.9.38 train
+          # (2026-12-18) it saw the run in progress, counted it not green, and
+          # failed a merge a person had to re-run by hand. Wait instead: give
+          # the run three minutes to appear, watch it to completion, then
+          # apply the rule to the whole set of runs for this commit.
+          found=""
+          for _ in $(seq 1 12); do
+            found=$(GH_TOKEN="$TOKEN" gh run list \
+              --workflow ci.yml \
+              --commit "$COMMIT" \
+              --limit 20 \
+              --json databaseId,headSha \
+              --jq "[.[] | select(.headSha == \"$COMMIT\")][0].databaseId" || true)
+            if [ -n "$found" ] && [ "$found" != "null" ]; then break; fi
+            sleep 15
+          done
+          if [ -z "$found" ] || [ "$found" = "null" ]; then
+            echo "::error::ci.yml has no run for $COMMIT three minutes after the push, so nothing proves this commit passes the checks. Dispatch ci.yml for it, then re-run this job."
+            exit 1
+          fi
+          if ! GH_TOKEN="$TOKEN" gh run watch "$found" --exit-status; then
+            echo "::error::ci.yml failed for $COMMIT, so release.yml was not dispatched. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml."
+            exit 1
+          fi
+
+          # The invariant, re-checked now that the watched run is done: every
+          # ci.yml run in the last 20 for this commit is green, not just the
+          # newest, so a re-run or a cancelled sibling must not be read as green.
           counts=$(GH_TOKEN="$TOKEN" gh run list \
             --workflow ci.yml \
             --commit "$COMMIT" \
@@ -380,10 +473,6 @@ jobs:
           read -r runs failing <<< "$counts"
           echo "train: ci.yml for ${COMMIT:0:7}: $runs run(s), $failing not green"
 
-          if [ "$runs" -eq 0 ]; then
-            echo "::error::ci.yml has no run for $COMMIT, so nothing proves this commit passes the checks. Push it again or dispatch ci.yml for it, then re-run the train."
-            exit 1
-          fi
           if [ "$failing" -ne 0 ]; then
             echo "::error::ci.yml is not green for $COMMIT ($failing of $runs runs failed, were cancelled or never finished), so release.yml was not dispatched. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml."
             exit 1
