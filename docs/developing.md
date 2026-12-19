@@ -106,13 +106,13 @@ values again.
 
 ## Engine pin
 
-The plugin mirrors the epher train version. This tree pins engine **0.9.38**
+The plugin mirrors the epher train version. This tree pins engine **0.9.39**
 and records one sha256 per vendored file in
 [`vendor/manifest.json`](../vendor/manifest.json):
 
 | file | sha256 |
 | --- | --- |
-| `epher_hosted_bg.wasm` | `d38806a6451cbec59727157fe12fa09d16b5f59c7f4b443fe51448b513d6bbaa` |
+| `epher_hosted_bg.wasm` | `883611cb118416b2f89a01a5ea3c3d78cd36eb9fafded76bd33f4e1121a9e527` |
 | `epher_hosted.js` | `346abed3ff0fd2d9dfac339d85504021651f67ab719718fe9b4c643a1a333c17` |
 | `epher_hosted.d.ts` | `95ddf0b11ac393f4f0e0fa2e2b4f61f95694a7ee9a1bb41b6c0177e15fb08367` |
 | `epher_hosted_bg.wasm.d.ts` | `a685899cdd91cfb1cafe2015742d6aded37e720400d146258030fd56efd96318` |
