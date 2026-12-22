@@ -1,7 +1,7 @@
 {
   "id": "epher",
   "name": "epher",
-  "version": "0.9.45",
+  "version": "0.9.46",
   "minAppVersion": "1.13.0",
   "description": "Evaluate math inside your notes: values beside each statement, graphs under them, diagnostics on the line that caused them.",
   "author": "epher contributors",
